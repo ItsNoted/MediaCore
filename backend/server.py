@@ -7,6 +7,8 @@ from urllib.parse import urlsplit, parse_qs
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import requests
+import gzip
+from functools import lru_cache
 import threading
 import notifications
 import media_statistics
@@ -72,6 +74,24 @@ def take(x, *keys):
     return {k: x.get(k) for k in keys}
 
 
+def poster_version(row):
+    # Upstream URLs may contain private hostnames or credentials; never expose them.
+    # The digest changes when a poster URL/revision or the upstream sync changes.
+    poster = next(
+        (
+            image
+            for image in row.get("images", []) or []
+            if isinstance(image, dict)
+            and str(image.get("coverType", "")).lower() == "poster"
+        ),
+        {},
+    )
+    fields = (poster.get("url"), poster.get("remoteUrl"), row.get("lastInfoSync"))
+    if not any(fields):
+        return None
+    return hashlib.sha256(json.dumps(fields, default=str).encode()).hexdigest()[:16]
+
+
 def library_row(x, name):
     y = take(
         x,
@@ -93,6 +113,7 @@ def library_row(x, name):
         "tvdbId",
         "tmdbId",
     )
+    y["posterVersion"] = poster_version(x)
     s = x.get("statistics") or {}
     y["stats"] = take(
         s,
@@ -112,57 +133,69 @@ def library_row(x, name):
     return y
 
 
+def arr_queue_params(name):
+    unknown = (
+        "includeUnknownSeriesItems" if name == "sonarr" else "includeUnknownMovieItems"
+    )
+    return {"page": 1, "pageSize": 100, unknown: "true"}
+
+
+def serialize_arr_queue(queue):
+    records = [
+        take(
+            x,
+            "id",
+            "title",
+            "status",
+            "trackedDownloadStatus",
+            "trackedDownloadState",
+            "size",
+            "sizeleft",
+            "timeleft",
+            "estimatedCompletionTime",
+            "downloadClient",
+            "seriesId",
+            "movieId",
+            "episodeId",
+            "downloadId",
+        )
+        for x in queue.get("records", [])
+    ]
+    return {"queue": records, "queueCount": queue.get("totalRecords", len(records))}
+
+
+def arr_queue_state(name):
+    # Only live download information, without refetching the whole media library.
+    try:
+        queue = arr(name, "queue", params=arr_queue_params(name))
+        return {"online": True, **serialize_arr_queue(queue)}
+    except Exception:
+        return {"online": False, "queue": [], "queueCount": 0}
+
+
+def arr_queues():
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests_by_service = {name: pool.submit(arr_queue_state, name) for name in ARR}
+        return {name: result.result() for name, result in requests_by_service.items()}
+
+
 def arr_state(name):
     try:
         typ = ARR[name][2]
         with ThreadPoolExecutor(max_workers=4) as pool:
             a = pool.submit(arr, name, "system/status")
-            b = pool.submit(
-                arr,
-                name,
-                "queue",
-                params=(
-                    {"page": 1, "pageSize": 100, "includeUnknownSeriesItems": "true"}
-                    if name == "sonarr"
-                    else {
-                        "page": 1,
-                        "pageSize": 100,
-                        "includeUnknownMovieItems": "true",
-                    }
-                ),
-            )
+            b = pool.submit(arr, name, "queue", params=arr_queue_params(name))
             c = pool.submit(arr, name, typ)
             d = pool.submit(arr, name, "health")
             status = a.result()
             queue = b.result()
             library = c.result()
             health = d.result()
-        records = [
-            take(
-                x,
-                "id",
-                "title",
-                "status",
-                "trackedDownloadStatus",
-                "trackedDownloadState",
-                "size",
-                "sizeleft",
-                "timeleft",
-                "estimatedCompletionTime",
-                "downloadClient",
-                "seriesId",
-                "movieId",
-                "episodeId",
-                "downloadId",
-            )
-            for x in queue.get("records", [])
-        ]
         return {
             "online": True,
             "version": status.get("version"),
             "name": status.get("instanceName") or name.title(),
-            "queue": records,
-            "queueCount": queue.get("totalRecords", len(records)),
+            **serialize_arr_queue(queue),
             "library": [library_row(x, name) for x in library],
             "health": [take(x, "type", "message") for x in health],
         }
@@ -879,6 +912,48 @@ def action(d):
     raise ValueError("Invalid action")
 
 
+# Only Vite's content-fingerprinted static files are immutable. HTML and API
+# responses must remain uncached, except explicitly authenticated artwork.
+STATIC_FINGERPRINT = re.compile(
+    r"[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|mjs|css|woff2?)$"
+)
+POSTER_CACHE_CONTROL = "private, max-age=60, must-revalidate"
+
+
+def accepts_gzip(header):
+    """Honor explicit gzip and wildcard quality values, including q=0."""
+    encodings = {}
+    for part in header.split(","):
+        coding, *parameters = part.strip().split(";")
+        if not coding:
+            continue
+        quality = 1.0
+        for parameter in parameters:
+            key, _, value = parameter.strip().partition("=")
+            if key.lower() == "q":
+                try:
+                    quality = float(value.strip())
+                    if not 0 <= quality <= 1:
+                        quality = 0.0
+                except ValueError:
+                    quality = 0.0
+        encodings[coding.lower()] = quality
+    return encodings.get("gzip", encodings.get("*", 0.0)) > 0
+
+
+@lru_cache(maxsize=8)
+def compressed_static(path, mtime_ns, size):
+    """Keep only a small bounded cache of generated, non-private assets."""
+    return gzip.compress(path.read_bytes(), compresslevel=6, mtime=0)
+
+
+def etag_matches(header, etag):
+    return any(
+        tag.strip() == "*" or tag.strip().removeprefix("W/") == etag
+        for tag in header.split(",")
+    )
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MediaControl"
 
@@ -908,11 +983,29 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return ""
 
-    def send(self, status, body, ctype="application/json", cookie=None):
+    def send(
+        self,
+        status,
+        body,
+        ctype="application/json",
+        cookie=None,
+        *,
+        cache_control="no-store",
+        vary=None,
+        content_encoding=None,
+        etag=None,
+    ):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if status != 304:
+            self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
+        if vary:
+            self.send_header("Vary", vary)
+        if content_encoding:
+            self.send_header("Content-Encoding", content_encoding)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -929,8 +1022,53 @@ class Handler(BaseHTTPRequestHandler):
                 + ("34560000" if cookie else "0"),
             )
         self.end_headers()
-        if self.command != "HEAD":
+        if self.command != "HEAD" and status != 304:
             self.wfile.write(body)
+
+    def poster(self, body, ctype):
+        # This helper is called only after the existing API session/onboarding
+        # checks. Keep cache variants separate for different session cookies,
+        # and revalidate changed artwork against its actual bytes.
+        etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+        status = (
+            304 if etag_matches(self.headers.get("If-None-Match", ""), etag) else 200
+        )
+        return self.send(
+            status,
+            b"" if status == 304 else body,
+            ctype,
+            cache_control=POSTER_CACHE_CONTROL,
+            vary="Cookie",
+            etag=etag,
+        )
+
+    def static(self, file):
+        ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        immutable = file.parent == DIST.resolve() / "assets" and bool(
+            STATIC_FINGERPRINT.fullmatch(file.name)
+        )
+        is_text = file.suffix.lower() in (".js", ".mjs", ".css")
+        stat = file.stat()
+        compressible = immutable and is_text and 1024 <= stat.st_size <= 2 * 1024 * 1024
+        encoding = None
+        if compressible and accepts_gzip(self.headers.get("Accept-Encoding", "")):
+            data = compressed_static(file, stat.st_mtime_ns, stat.st_size)
+            if len(data) < stat.st_size:
+                encoding = "gzip"
+            else:
+                data = file.read_bytes()
+        else:
+            data = file.read_bytes()
+        return self.send(
+            200,
+            data,
+            ctype,
+            cache_control=(
+                "private, max-age=31536000, immutable" if immutable else "no-store"
+            ),
+            vary="Accept-Encoding" if compressible else None,
+            content_encoding=encoding,
+        )
 
     def js(self, status, data, cookie=None):
         self.send(status, json.dumps(data, ensure_ascii=False).encode(), cookie=cookie)
@@ -966,6 +1104,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(200, snapshot(), cookie=tok)
                 if path == "/api/sab-queue":
                     return self.js(200, sab_queue())
+                if path == "/api/arr-queues":
+                    return self.js(200, arr_queues())
                 if path == "/api/notifications":
                     return self.js(200, notifications.settings(STATE))
                 if path == "/api/connections":
@@ -1078,7 +1218,7 @@ class Handler(BaseHTTPRequestHandler):
                         if img.is_file() and img.resolve().is_relative_to(
                             (base / "MediaCover").resolve()
                         ):
-                            return self.send(200, img.read_bytes(), "image/jpeg")
+                            return self.poster(img.read_bytes(), "image/jpeg")
                     try:
                         response = requests.get(
                             config.service_url(m[1]) + f"/MediaCover/{m[2]}/poster.jpg",
@@ -1093,8 +1233,8 @@ class Handler(BaseHTTPRequestHandler):
                             )
                             and len(response.content) <= 10 * 1024 * 1024
                         ):
-                            return self.send(
-                                200, response.content, response.headers["Content-Type"]
+                            return self.poster(
+                                response.content, response.headers["Content-Type"]
                             )
                     except Exception:
                         pass
@@ -1122,11 +1262,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.js(404, {"error": "Not found"})
             if not file.is_file() or DIST.resolve() not in file.resolve().parents:
                 return self.js(404, {"error": "Not found"})
-            self.send(
-                200,
-                file.read_bytes(),
-                mimetypes.guess_type(file.name)[0] or "application/octet-stream",
-            )
+            self.static(file.resolve())
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:

@@ -12,6 +12,14 @@ A mobile-first, self-hosted dashboard for Sonarr, Radarr, and SABnzbd. Discover 
 - Optional ntfy notifications for snatched releases, completed downloads, and library imports.
 - Local authentication and private, write-only API-key settings with connection tests.
 
+## Lightweight by design
+
+MediaCore is built to stay responsive without adding another heavyweight service to your media stack. In a live LAN test with 26 TV series and 19 movies, the Python service used approximately 48–65 MiB of RAM. The dashboard API responded in a median of 72 ms, and the SABnzbd queue in about 6 ms.
+
+Compressed, content-versioned frontend assets and short-lived poster caching reduce repeat transfers. Live download polling adapts to activity, and secondary views load on demand.
+
+Memory and latency vary by library size, server and network. MediaCore requests data directly from your connected services; it does not need a separate database server.
+
 ## Quick start
 
 Save this as `compose.yaml`:

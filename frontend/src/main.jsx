@@ -34,6 +34,7 @@ import {
   Image,
   SegmentedControl,
   Portal,
+  Modal,
   Skeleton,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
@@ -68,24 +69,66 @@ import {
 } from "@tabler/icons-react";
 import "@mantine/core/styles.css";
 import "./styles.css";
-import { ManagedSabQueue } from "./queue.jsx";
-import {
-  MediaPoster,
-  AddMedia,
-  Detail,
-  Indexers,
-  WhatsNext,
-  RecentEpisodes,
-  Settings,
-} from "./media.jsx";
-import { Discover } from "./discover.jsx";
+import { MediaPoster } from "./posters.jsx";
 import { Wordmark } from "./wordmark.jsx";
-import { Onboarding } from "./onboarding.jsx";
 import {
   CollectionFilters,
   useLibraryCollections,
 } from "./collection_filters.jsx";
-import { DownloadStatistics } from "./download-statistics.jsx";
+import {
+  useAdaptivePoll,
+  sabInterval,
+  arrInterval,
+  queueKey,
+  SAB_IDLE_MS,
+  ARR_IDLE_MS,
+  LIBRARY_MS,
+} from "./polling.jsx";
+
+const lazyNamed = (load, name) =>
+  React.lazy(() => load().then((module) => ({ default: module[name] })));
+const ManagedSabQueue = lazyNamed(
+  () => import("./queue.jsx"),
+  "ManagedSabQueue",
+);
+const AddMedia = lazyNamed(() => import("./media.jsx"), "AddMedia");
+const Detail = lazyNamed(() => import("./media.jsx"), "Detail");
+const Indexers = lazyNamed(() => import("./browse-pages.jsx"), "Indexers");
+const WhatsNext = lazyNamed(() => import("./browse-pages.jsx"), "WhatsNext");
+const RecentEpisodes = lazyNamed(
+  () => import("./browse-pages.jsx"),
+  "RecentEpisodes",
+);
+const Settings = lazyNamed(() => import("./settings.jsx"), "Settings");
+const Discover = lazyNamed(() => import("./discover.jsx"), "Discover");
+const DownloadStatistics = lazyNamed(
+  () => import("./download-statistics.jsx"),
+  "DownloadStatistics",
+);
+const Onboarding = lazyNamed(() => import("./onboarding.jsx"), "Onboarding");
+
+function PageLoading() {
+  return (
+    <Stack gap="md" role="status" aria-label="Loading">
+      <Skeleton h={28} w="40%" radius="sm" />
+      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} h={100} radius="md" />
+        ))}
+      </SimpleGrid>
+      <Skeleton h={190} radius="md" />
+    </Stack>
+  );
+}
+
+function ModalLoading({ close }) {
+  return (
+    <Modal opened onClose={close} title="Loading" centered size="lg">
+      <PageLoading />
+    </Modal>
+  );
+}
+
 const SERVICES = {
   sonarr: {
     label: "Sonarr",
@@ -1298,7 +1341,12 @@ function App() {
       return next;
     });
   const openDetail = (service, item) => Show({ service, id: item.id, item });
-  const ref = React.useRef(false);
+  const refreshRef = React.useRef(null);
+  const refreshPending = React.useRef(false);
+  const generation = React.useRef(0);
+  const lastStateAt = React.useRef(0);
+  const latestQueues = React.useRef({});
+  const signatures = React.useRef({});
   const go = useCallback(
     (path) => {
       if (location.pathname !== path) history.pushState(null, "", path);
@@ -1324,52 +1372,115 @@ function App() {
       })
       .catch(() => A(false));
   }, []);
-  const refresh = useCallback(async () => {
-    if (ref.current) return;
-    ref.current = true;
-    try {
-      D(await http("/api/state"));
-      E("");
-    } catch (e) {
-      if (e.status === 401) A(false);
-      else E(e.message);
-    } finally {
-      ref.current = false;
+  const refresh = useCallback(() => {
+    if (refreshRef.current) {
+      refreshPending.current = true;
+      return refreshRef.current;
     }
+    const session = generation.current;
+    const work = async () => {
+      do {
+        refreshPending.current = false;
+        const started = performance.now();
+        try {
+          const snapshot = await http("/api/state");
+          if (generation.current !== session) return;
+          // A queue poll that began after this snapshot can carry newer progress.
+          for (const [service, update] of Object.entries(
+            latestQueues.current,
+          )) {
+            if (update.started > started && snapshot[service])
+              snapshot[service] = { ...snapshot[service], ...update.data };
+          }
+          for (const service of ["sonarr", "radarr", "sabnzbd"]) {
+            if (snapshot[service] && signatures.current[service] === undefined)
+              signatures.current[service] = queueKey(snapshot[service]);
+          }
+          lastStateAt.current = Date.now();
+          D(snapshot);
+          E("");
+        } catch (e) {
+          if (generation.current !== session) return;
+          if (e.status === 401) A(false);
+          else E(e.message);
+        }
+      } while (refreshPending.current && generation.current === session);
+    };
+    refreshRef.current = work().finally(() => {
+      refreshRef.current = null;
+    });
+    return refreshRef.current;
   }, []);
-  useEffect(() => {
-    if (!auth || setup) return;
-    refresh();
-    let t = setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 8000);
-    return () => clearInterval(t);
-  }, [auth, refresh, setup]);
-  useEffect(() => {
-    if (!auth || setup) return;
-    let running = false,
-      active = true;
-    const tick = async () => {
-      if (running || document.hidden) return;
-      running = true;
+  const pollEnabled = !!auth && !setup;
+  const pollState = useCallback(async () => {
+    await refresh();
+    return LIBRARY_MS;
+  }, [refresh]);
+  useAdaptivePoll(pollEnabled, pollState, LIBRARY_MS);
+  const updateQueues = useCallback(
+    (updates, started) => {
+      let changed = false;
+      for (const [service, q] of Object.entries(updates)) {
+        const key = queueKey(q);
+        if (
+          signatures.current[service] !== undefined &&
+          signatures.current[service] !== key
+        )
+          changed = true;
+        signatures.current[service] = key;
+        latestQueues.current[service] = { data: q, started };
+      }
+      D((old) => {
+        if (!old) return old;
+        const next = { ...old };
+        for (const [service, q] of Object.entries(updates))
+          next[service] = { ...old[service], ...q };
+        return next;
+      });
+      // Refresh library/history only on queue events, not on each progress tick.
+      if (changed) void refresh();
+    },
+    [refresh],
+  );
+  const pollSab = useCallback(
+    async (current) => {
+      const started = performance.now();
       try {
         const q = await http("/api/sab-queue");
-        if (active)
-          D((old) =>
-            old ? { ...old, sabnzbd: { ...old.sabnzbd, ...q } } : old,
-          );
+        if (current()) updateQueues({ sabnzbd: q }, started);
+        return sabInterval(q);
       } catch (e) {
-      } finally {
-        running = false;
+        if (current() && e.status === 401) A(false);
+        return SAB_IDLE_MS;
       }
-    };
-    tick();
-    const t = setInterval(tick, 1500);
-    return () => {
-      active = false;
-      clearInterval(t);
-    };
-  }, [auth, page, setup]);
+    },
+    [updateQueues],
+  );
+  const pollArr = useCallback(
+    async (current) => {
+      const started = performance.now();
+      try {
+        const queues = await http("/api/arr-queues");
+        if (current()) updateQueues(queues, started);
+        return arrInterval(queues);
+      } catch (e) {
+        if (current() && e.status === 401) A(false);
+        return ARR_IDLE_MS;
+      }
+    },
+    [updateQueues],
+  );
+  useAdaptivePoll(pollEnabled, pollSab, SAB_IDLE_MS);
+  useAdaptivePoll(pollEnabled, pollArr, ARR_IDLE_MS);
+  useEffect(() => {
+    if (
+      pollEnabled &&
+      ["/sonarr", "/radarr", "/sabnzbd", "/history"].includes(page) &&
+      Date.now() - lastStateAt.current > 10000 &&
+      lastStateAt.current > 0
+    )
+      void refresh();
+  }, [page, pollEnabled, refresh]);
   const run = async (action) => {
     B(true);
     E("");
@@ -1384,6 +1495,11 @@ function App() {
   };
   const logout = async () => {
     await http("/api/logout", {});
+    generation.current++;
+    refreshPending.current = false;
+    lastStateAt.current = 0;
+    latestQueues.current = {};
+    signatures.current = {};
     A(false);
     D(null);
   };
@@ -1404,13 +1520,21 @@ function App() {
     );
   if (setup)
     return (
-      <Onboarding
-        done={(path) => {
-          Setup(false);
-          go(path || "/");
-        }}
-        logout={logout}
-      />
+      <React.Suspense
+        fallback={
+          <Center h="100dvh">
+            <Loader />
+          </Center>
+        }
+      >
+        <Onboarding
+          done={(path) => {
+            Setup(false);
+            go(path || "/");
+          }}
+          logout={logout}
+        />
+      </React.Suspense>
     );
   return (
     <AppShell
@@ -1574,53 +1698,55 @@ function App() {
               {err}
             </Alert>
           )}
-          {!data ? (
-            <Center py="xl">
-              <Loader />
-            </Center>
-          ) : page === "/sonarr" || page === "/radarr" ? (
-            <Library
-              key={page}
-              name={page.slice(1)}
-              data={data[page.slice(1)]}
-              run={run}
-              busy={busy}
-              openAdd={Add}
-              openDetail={openDetail}
-            />
-          ) : page === "/download-statistics" ? (
-            <DownloadStatistics />
-          ) : page === "/discover" ? (
-            <Discover
-              data={data}
-              go={go}
-              initialActor={discoverActor}
-              openAdd={(service, item) => Add({ service, item })}
-              openDetail={openDetail}
-            />
-          ) : page === "/indexers" ? (
-            <Indexers />
-          ) : page === "/whats-next" ? (
-            <WhatsNext openDetail={openDetail} />
-          ) : page === "/settings" ? (
-            <Settings />
-          ) : page === "/sabnzbd" || page === "/history" ? (
-            <DownloadPage
-              data={data.sabnzbd}
-              run={run}
-              busy={busy}
-              openDetail={openDetail}
-            />
-          ) : (
-            <Overview
-              d={data}
-              go={go}
-              run={run}
-              busy={busy}
-              openAdd={Add}
-              openDetail={openDetail}
-            />
-          )}
+          <React.Suspense fallback={<PageLoading />}>
+            {!data ? (
+              <Center py="xl">
+                <Loader />
+              </Center>
+            ) : page === "/sonarr" || page === "/radarr" ? (
+              <Library
+                key={page}
+                name={page.slice(1)}
+                data={data[page.slice(1)]}
+                run={run}
+                busy={busy}
+                openAdd={Add}
+                openDetail={openDetail}
+              />
+            ) : page === "/download-statistics" ? (
+              <DownloadStatistics />
+            ) : page === "/discover" ? (
+              <Discover
+                data={data}
+                go={go}
+                initialActor={discoverActor}
+                openAdd={(service, item) => Add({ service, item })}
+                openDetail={openDetail}
+              />
+            ) : page === "/indexers" ? (
+              <Indexers />
+            ) : page === "/whats-next" ? (
+              <WhatsNext openDetail={openDetail} />
+            ) : page === "/settings" ? (
+              <Settings refresh={refresh} />
+            ) : page === "/sabnzbd" || page === "/history" ? (
+              <DownloadPage
+                data={data.sabnzbd}
+                run={run}
+                busy={busy}
+                openDetail={openDetail}
+              />
+            ) : (
+              <Overview
+                d={data}
+                go={go}
+                run={run}
+                busy={busy}
+                openAdd={Add}
+                openDetail={openDetail}
+              />
+            )}
+          </React.Suspense>
         </Container>
       </AppShell.Main>
       {page !== "/sabnzbd" &&
@@ -1640,37 +1766,42 @@ function App() {
           />
         )}
       {adding && (
-        <AddMedia
-          key={
-            typeof adding === "string"
-              ? adding
-              : adding.service + adding.item.id
-          }
-          service={typeof adding === "string" ? adding : adding.service}
-          initial={typeof adding === "object" ? adding.item : null}
-          close={() => Add(null)}
-          refresh={refresh}
-        />
+        <React.Suspense fallback={<ModalLoading close={() => Add(null)} />}>
+          <AddMedia
+            key={
+              typeof adding === "string"
+                ? adding
+                : adding.service + adding.item.id
+            }
+            service={typeof adding === "string" ? adding : adding.service}
+            initial={typeof adding === "object" ? adding.item : null}
+            close={() => Add(null)}
+            refresh={refresh}
+          />
+        </React.Suspense>
       )}
       {detail && (
-        <Detail
-          service={detail.service}
-          item={
-            data?.[detail.service]?.library?.find((x) => x.id === detail.id) ||
-            detail.item
-          }
-          close={() => Show(null)}
-          run={run}
-          busy={busy}
-          refresh={refresh}
-          episodeQueue={data?.sonarr?.queue || []}
-          sabQueue={data?.sabnzbd?.queue || []}
-          onActor={(kind, person) => {
-            DiscoverActor({ kind, person });
-            Show(null);
-            go("/discover");
-          }}
-        />
+        <React.Suspense fallback={<ModalLoading close={() => Show(null)} />}>
+          <Detail
+            service={detail.service}
+            item={
+              data?.[detail.service]?.library?.find(
+                (x) => x.id === detail.id,
+              ) || detail.item
+            }
+            close={() => Show(null)}
+            run={run}
+            busy={busy}
+            refresh={refresh}
+            episodeQueue={data?.sonarr?.queue || []}
+            sabQueue={data?.sabnzbd?.queue || []}
+            onActor={(kind, person) => {
+              DiscoverActor({ kind, person });
+              Show(null);
+              go("/discover");
+            }}
+          />
+        </React.Suspense>
       )}
     </AppShell>
   );

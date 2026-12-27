@@ -124,7 +124,7 @@ function ServiceForm({ name, label, Icon, color, settings, onUpdate }) {
     </Stack>
   );
 }
-export function ConnectionSettings() {
+export function ConnectionSettings({ onSaved }) {
   const [data, D] = useState(null),
     [error, E] = useState("");
   useEffect(() => {
@@ -163,7 +163,10 @@ export function ConnectionSettings() {
                 Icon={Icon}
                 color={color}
                 settings={data[name]}
-                onUpdate={D}
+                onUpdate={(next) => {
+                  D(next);
+                  onSaved?.();
+                }}
               />
             </React.Fragment>
           ))
