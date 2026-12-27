@@ -1,0 +1,19 @@
+.library-pulse{background:var(--mantine-color-dark-7);display:grid;grid-template-columns:minmax(175px,.8fr) minmax(240px,1.45fr) minmax(135px,.62fr);align-items:stretch;overflow:hidden}
+.pulse-summary,.pulse-chart,.pulse-facts{padding:17px 20px;min-width:0}
+.pulse-summary,.pulse-facts{display:flex;flex-direction:column;justify-content:center;gap:7px}
+.pulse-summary .pulse-total{font-size:clamp(25px,3vw,34px);letter-spacing:-.045em;line-height:1.12;margin-top:5px}
+.pulse-chart{border-inline:1px solid var(--mantine-color-dark-4);display:flex;flex-direction:column;justify-content:center;gap:9px}
+.pulse-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;height:78px}
+.pulse-column{border:0;background:none;padding:0;display:grid;grid-template-rows:1fr 14px;gap:4px;min-width:0;color:var(--mantine-color-dimmed);cursor:pointer}
+.pulse-bar-track{display:flex;align-items:flex-end;background:var(--mantine-color-dark-6);overflow:hidden;border-radius:4px;min-height:0}
+.pulse-bar{display:block;width:100%;border-radius:4px;background:var(--mantine-color-blue-8);transition:height .2s ease,background .15s}
+.pulse-column.selected .pulse-bar,.pulse-column:hover .pulse-bar{background:var(--mantine-color-blue-5)}
+.pulse-column.selected .pulse-day{color:var(--mantine-color-text);font-weight:600}
+.pulse-day{font-size:10px;white-space:nowrap;line-height:14px}
+.pulse-column.unrecorded .pulse-bar-track{outline:1px dashed var(--mantine-color-dark-3);outline-offset:-1px}
+.pulse-facts{gap:9px;align-items:flex-start}
+.pulse-facts .mantine-Button-root{padding-inline:0;margin-top:0}
+.pulse-chart-empty{height:78px;display:grid;place-items:center}
+@media(min-width:992px) and (max-width:1150px){.library-pulse{grid-template-columns:minmax(145px,.8fr) minmax(200px,1.3fr) minmax(120px,.6fr)}.pulse-summary,.pulse-chart,.pulse-facts{padding:14px 12px}}
+@media(max-width:767px){.library-pulse{grid-template-columns:1fr 1fr}.pulse-summary{grid-row:1;grid-column:1;padding:14px}.pulse-facts{grid-column:2;grid-row:1;padding:14px;align-items:flex-end;text-align:right}.pulse-chart{grid-column:1/-1;grid-row:2;border-inline:0;border-top:1px solid var(--mantine-color-dark-4);padding:13px 14px}.pulse-summary .pulse-total{font-size:28px}.pulse-facts{gap:4px}}
+@media (prefers-reduced-motion:reduce){.pulse-bar{transition:none}}

@@ -1,0 +1,31 @@
+# Fail closed: only checked source, docs and package manifests are tracked.
+/*
+!/.gitignore
+!/INSTALL.md
+!/README.md
+!/LICENSE
+!/index.html
+!/package.json
+!/package-lock.json
+!/server.py
+!/runtime_config.py
+!/setup_admin.py
+!/discover.py
+!/notifications.py
+!/library_collections.py
+!/media_statistics.py
+!/storage_explorer.py
+!/src/
+/src/*
+!/src/*.jsx
+!/src/*.mjs
+!/src/*.css
+# Never track credentials, backups, generated bundles, or runtime files.
+*.env
+.env*
+*.key
+*.pem
+*.sqlite*
+*.db*
+*.log
+__pycache__/
