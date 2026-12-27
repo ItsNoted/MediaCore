@@ -38,6 +38,11 @@
 /docs/*
 !/docs/INSTALL.md
 !/docs/mediacore.png
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/series-detail.png
+!/docs/screenshots/download-statistics.png
+!/docs/screenshots/discover.png
 *.env
 .env*
 *.key
