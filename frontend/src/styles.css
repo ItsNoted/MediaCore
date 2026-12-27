@@ -1692,7 +1692,7 @@ body {
       rgba(34, 139, 230, 0.19),
       transparent 72%
     ),
-    var(--mantine-color-body);
+    #1b1d20;
   background-repeat: no-repeat;
   background-attachment: fixed;
 }
@@ -1704,7 +1704,7 @@ body {
         rgba(34, 139, 230, 0.17),
         transparent 75%
       ),
-      var(--mantine-color-body);
+      #1b1d20;
     background-attachment: fixed;
   }
 }
