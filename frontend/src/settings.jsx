@@ -10,12 +10,14 @@ import {
   Center,
   Loader,
   Switch,
+  Anchor,
 } from "@mantine/core";
 import {
   IconBell,
   IconInbox,
   IconDownload,
   IconFolderCheck,
+  IconMovie,
 } from "@tabler/icons-react";
 import { api } from "./posters.jsx";
 import { DiscoverSettings } from "./discover.jsx";
@@ -39,6 +41,7 @@ export function Settings({ refresh }) {
           downloaded: d.downloaded,
           imported: d.imported,
           snatched: d.snatched,
+          available: !!d.available,
           [k]: v,
         }),
       );
@@ -70,6 +73,13 @@ export function Settings({ refresh }) {
       icon: IconFolderCheck,
       color: "green",
     },
+    {
+      key: "available",
+      label: "Movie release alerts",
+      desc: "A monitored missing movie has a release approved by Radarr (not CAM or telesync). One alert per movie; no download.",
+      icon: IconMovie,
+      color: "violet",
+    },
   ];
   return (
     <Stack gap="xl" className="settings-page">
@@ -86,7 +96,14 @@ export function Settings({ refresh }) {
             <Title order={3}>Notifications</Title>
           </Group>
           <Text size="sm" c="dimmed">
-            ntfy
+            <Anchor
+              href="https://github.com/binwiederhier/ntfy"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="sm"
+            >
+              ntfy on GitHub
+            </Anchor>
           </Text>
         </Stack>
         <Stack gap="lg" style={{ minWidth: 0 }}>

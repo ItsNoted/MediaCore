@@ -29,11 +29,15 @@
 !/backend/library_collections.py
 !/backend/media_statistics.py
 !/backend/notifications.py
+!/backend/movie_alerts.py
 !/backend/onboarding.py
 !/backend/runtime_config.py
 !/backend/server.py
 !/backend/setup_admin.py
 !/backend/storage_explorer.py
+!/tests/
+/tests/*
+!/tests/test_movie_alerts.py
 !/docs/
 /docs/*
 !/docs/INSTALL.md

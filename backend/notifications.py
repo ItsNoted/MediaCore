@@ -1,6 +1,7 @@
 """Durable notification outbox for the owner's existing ntfy topic."""
 
-import sqlite3, time, logging, os, requests
+import sqlite3, time, logging, os, requests, threading
+import movie_alerts
 from datetime import datetime
 import runtime_config as config
 
@@ -10,6 +11,7 @@ KINDS = {
     "radarr": "imported",
     "sonarr-grab": "snatched",
     "radarr-grab": "snatched",
+    movie_alerts.SOURCE: movie_alerts.KIND,
 }
 
 
@@ -28,7 +30,10 @@ def db(state):
     )
     for k in ("downloaded", "imported", "snatched"):
         c.execute("INSERT OR IGNORE INTO preferences VALUES (?,1)", (k,))
+    c.execute("INSERT OR IGNORE INTO preferences VALUES (?,0)", (movie_alerts.KIND,))
     for source in KINDS:
+        if source == movie_alerts.SOURCE:
+            continue
         c.execute("INSERT OR IGNORE INTO cursors VALUES (?,?)", (source, time.time()))
     c.commit()
     os.chmod(f, 0o600)
@@ -54,8 +59,12 @@ def settings(state):
 def save_settings(state, d):
     if any(type(d.get(k)) is not bool for k in ("downloaded", "imported", "snatched")):
         raise ValueError("Invalid notification settings")
+    if movie_alerts.KIND in d and type(d[movie_alerts.KIND]) is not bool:
+        raise ValueError("Invalid notification settings")
     with db(state) as c:
-        for kind in ("downloaded", "imported", "snatched"):
+        for kind in ("downloaded", "imported", "snatched", movie_alerts.KIND):
+            if kind not in d:
+                continue
             c.execute(
                 "UPDATE preferences SET enabled=? WHERE kind=?", (int(d[kind]), kind)
             )
@@ -174,6 +183,8 @@ def collect(source, watermark, arr, sab):
 
 def poll(state, arr, sab):
     for source, kind in KINDS.items():
+        if source == movie_alerts.SOURCE:
+            continue
         try:
             with db(state) as c:
                 watermark = c.execute(
@@ -225,7 +236,15 @@ def publish(title, body):
             "Tags": (
                 "open_file_folder"
                 if title == "Added to library"
-                else "arrow_down" if title == "Snatched" else "white_check_mark"
+                else (
+                    "arrow_down"
+                    if title == "Snatched"
+                    else (
+                        "clapper"
+                        if title == "Release Available"
+                        else "white_check_mark"
+                    )
+                )
             ),
             "Content-Type": "text/plain; charset=utf-8",
         },
@@ -345,6 +364,12 @@ def drain(state, publisher=publish, arr=None):
 
 
 def worker(state, arr, sab):
+    threading.Thread(
+        target=movie_alerts.worker,
+        args=(state, arr, db, media_name, config.ntfy_url),
+        daemon=True,
+        name="movie-availability",
+    ).start()
     while True:
         try:
             if config.ntfy_url():
