@@ -1688,8 +1688,8 @@ body {
 .media-shell .mantine-AppShell-main {
   background:
     radial-gradient(
-      ellipse 65% 440px at 55% 0,
-      rgba(34, 139, 230, 0.105),
+      ellipse 70% 520px at 55% 0,
+      rgba(34, 139, 230, 0.19),
       transparent 72%
     ),
     var(--mantine-color-body);
@@ -1700,8 +1700,8 @@ body {
   .media-shell .mantine-AppShell-main {
     background:
       radial-gradient(
-        ellipse 100% 360px at 50% 0,
-        rgba(34, 139, 230, 0.1),
+        ellipse 100% 410px at 50% 0,
+        rgba(34, 139, 230, 0.17),
         transparent 75%
       ),
       var(--mantine-color-body);
