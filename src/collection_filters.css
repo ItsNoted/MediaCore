@@ -1,7 +1,0 @@
-.smart-collections{margin-bottom:var(--mantine-spacing-md);min-width:0}
-.collection-toolbar{align-items:center;min-width:0}
-.collection-selector{flex:1;min-width:0;max-width:280px}
-.collection-filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--mantine-spacing-sm);padding-top:var(--mantine-spacing-xs)}
-.collection-filter-grid>*{min-width:0}
-@media(max-width:767px){.collection-toolbar{flex-wrap:nowrap!important}.collection-selector{max-width:none}.collection-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.collection-toolbar button{flex-shrink:0}.collection-filter-grid .mantine-Select-root{min-width:0}.smart-collections{margin-bottom:12px}}
-@media(max-width:330px){.collection-filter-grid{grid-template-columns:1fr}.collection-toolbar{flex-wrap:wrap!important}}

@@ -1,0 +1,238 @@
+.discover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 24px 16px;
+}
+.discover-tile {
+  min-width: 0;
+}
+.discover-poster {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--mantine-color-dark-5);
+  box-shadow: 0 6px 18px #0003;
+}
+.discover-poster img {
+  transition: transform 0.2s ease;
+}
+.discover-tile:hover img {
+  transform: scale(1.035);
+}
+.discover-owned {
+  position: absolute !important;
+  top: 8px;
+  right: 8px;
+  width: auto !important;
+  height: auto !important;
+}
+.discover-controls form {
+  min-width: 0;
+}
+.discover a,
+.settings-section a {
+  color: var(--mantine-color-blue-4);
+}
+@media (max-width: 600px) {
+  .discover-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+  .discover-controls {
+    display: grid !important;
+    grid-template-columns: 1fr;
+  }
+  .discover-controls > * {
+    width: 100%;
+  }
+}
+@media (min-width: 1200px) and (max-width: 1550px) {
+  .desktop-nav .mantine-Button-root {
+    padding-inline: 7px;
+  }
+  .desktop-nav .mantine-Button-section {
+    display: none;
+  }
+}
+
+.discover-status {
+  position: absolute !important;
+  bottom: 8px;
+  left: 8px;
+  width: auto !important;
+  height: auto !important;
+  max-width: calc(100% - 16px);
+  padding: 4px 7px;
+  font-size: 10px;
+  line-height: 1.15;
+  box-shadow: 0 2px 8px #0005;
+  pointer-events: none;
+}
+/* AspectRatio lays out its direct children as full-height media; overlay badges must not inherit that geometry. */
+.discover-poster > .discover-owned,
+.discover-poster > .discover-status {
+  position: absolute !important;
+  inset: auto !important;
+  width: max-content !important;
+  min-width: 0 !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  max-height: 20px !important;
+  aspect-ratio: auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 7px !important;
+  border-radius: 5px !important;
+  max-width: calc(100% - 12px) !important;
+  font-size: 10px !important;
+  line-height: 1 !important;
+  pointer-events: none !important;
+  z-index: 2;
+}
+.discover-poster > .discover-owned {
+  top: 6px !important;
+  right: 6px !important;
+}
+.discover-poster > .discover-status {
+  bottom: 6px !important;
+  left: 6px !important;
+}
+
+.discover-poster-button {
+  display: block;
+  width: 100%;
+  border-radius: var(--mantine-radius-md);
+}
+.discover-poster-button:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-4);
+  outline-offset: 3px;
+}
+.discover-preview-hero {
+  display: grid;
+  grid-template-columns: 125px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.discover-preview-art {
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+  background: var(--mantine-color-dark-5);
+}
+.discover-preview-title {
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.discover-preview-summary {
+  line-height: 1.65;
+  white-space: normal;
+}
+@media (max-width: 600px) {
+  .discover-preview-hero {
+    grid-template-columns: 90px minmax(0, 1fr);
+    gap: 13px;
+  }
+  .discover-preview-title {
+    font-size: 20px !important;
+  }
+}
+
+.discover-cast-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px 10px;
+  align-items: start;
+}
+.discover-cast-person {
+  min-width: 0;
+  text-align: center;
+}
+.discover-cast-person .mantine-Avatar-root {
+  border: 1px solid var(--mantine-color-dark-4);
+  flex-shrink: 0;
+}
+.discover-cast-name,
+.discover-cast-role {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.discover-cast-role {
+  font-size: 11px !important;
+}
+.discover-cast-name {
+  font-size: 12px !important;
+}
+@media (max-width: 600px) {
+  .discover-cast-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 15px 8px;
+  }
+  .discover-cast-person .mantine-Avatar-root {
+    width: 57px;
+    height: 57px;
+  }
+}
+
+.discover-preview-header-title {
+  flex: 1;
+  min-width: 0;
+}
+.discover-preview-header-content {
+  width: 100%;
+}
+.discover-preview-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.discover-preview-close {
+  flex-shrink: 0;
+  margin-inline-start: 8px;
+}
+.discover-preview-header {
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 390px) {
+  .discover-preview-actions {
+    gap: 4px;
+  }
+  .discover-preview-actions .mantine-Button-root {
+    padding-inline: 8px;
+  }
+  .discover-preview-header-content {
+    row-gap: 6px;
+  }
+  .discover-preview-close {
+    align-self: flex-start;
+    margin-inline-start: 4px;
+  }
+}
+.discover-cast-link {
+  display: block;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 7px;
+  text-align: center;
+  width: 100%;
+  transition: background 0.15s;
+}
+.discover-cast-link:not(:disabled):hover,
+.discover-cast-link:focus-visible {
+  background: var(--mantine-color-dark-5);
+  outline: 1px solid var(--mantine-color-blue-6);
+}
+.discover-cast-link:not(:disabled):hover .mantine-Avatar-root {
+  box-shadow: 0 0 0 2px var(--mantine-color-blue-5);
+}
+.discover-cast-link:disabled {
+  cursor: default;
+}
+.discover-actor-heading {
+  border: 1px solid var(--mantine-color-dark-4);
+  background: var(--mantine-color-dark-7);
+  border-radius: 8px;
+  padding: 12px;
+}
