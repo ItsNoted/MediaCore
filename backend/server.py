@@ -1219,25 +1219,35 @@ class Handler(BaseHTTPRequestHandler):
                             (base / "MediaCover").resolve()
                         ):
                             return self.poster(img.read_bytes(), "image/jpeg")
-                    try:
-                        response = requests.get(
-                            config.service_url(m[1]) + f"/MediaCover/{m[2]}/poster.jpg",
-                            headers={"X-Api-Key": config.key(m[1])},
-                            timeout=8,
-                            allow_redirects=False,
-                        )
-                        if (
-                            response.ok
-                            and response.headers.get("Content-Type", "").startswith(
-                                "image/"
+                    # The browser-facing /MediaCover route requires a web login.
+                    # Use the authenticated API for portable Docker installations.
+                    for filename in ("poster-500.jpg", "poster-250.jpg", "poster.jpg"):
+                        try:
+                            url = (
+                                config.service_url(m[1])
+                                + f"/api/v3/mediacover/{m[2]}/{filename}"
                             )
-                            and len(response.content) <= 10 * 1024 * 1024
-                        ):
-                            return self.poster(
-                                response.content, response.headers["Content-Type"]
-                            )
-                    except Exception:
-                        pass
+                            with requests.get(
+                                url,
+                                headers={"X-Api-Key": config.key(m[1])},
+                                timeout=8,
+                                allow_redirects=False,
+                                stream=True,
+                            ) as response:
+                                ctype = response.headers.get("Content-Type", "")
+                                if response.status_code != 200 or not ctype.startswith(
+                                    "image/"
+                                ):
+                                    continue
+                                body = bytearray()
+                                for chunk in response.iter_content(65536):
+                                    body.extend(chunk)
+                                    if len(body) > 10 * 1024 * 1024:
+                                        break
+                                if 0 < len(body) <= 10 * 1024 * 1024:
+                                    return self.poster(bytes(body), ctype)
+                        except (requests.RequestException, ValueError, OSError):
+                            continue
                     return self.js(404, {"error": "No poster"})
                 return self.js(404, {"error": "Not found"})
             if (

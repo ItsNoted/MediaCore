@@ -37,6 +37,7 @@
 !/docs/
 /docs/*
 !/docs/INSTALL.md
+!/docs/mediacore.png
 *.env
 .env*
 *.key

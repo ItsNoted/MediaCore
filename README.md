@@ -1,5 +1,7 @@
 # MediaCore
 
+![MediaCore desktop and mobile dashboard](docs/mediacore.png)
+
 A mobile-first, self-hosted dashboard for Sonarr, Radarr, and SABnzbd. Discover media, manage your library, and monitor downloads from one modern interface.
 
 ## Features
