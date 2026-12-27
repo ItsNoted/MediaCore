@@ -449,7 +449,14 @@ const audioLayout = (f) => {
   if (raw == null || raw === "" || !Number.isFinite(n) || n <= 0) return "—";
   return Number.isInteger(n) && n > 2 ? `${n} ch` : n.toFixed(1);
 };
-function ReleaseSearch({ service, target, back, refresh }) {
+function ReleaseSearch({
+  service,
+  target,
+  back,
+  refresh,
+  confirmation,
+  setConfirmation,
+}) {
   const [rows, R] = useState(null),
     [error, E] = useState(""),
     [busy, B] = useState(false),
@@ -457,7 +464,9 @@ function ReleaseSearch({ service, target, back, refresh }) {
     [advanced, SetAdvanced] = useState({ ...EMPTY_RELEASE_FILTERS }),
     [sort, S] = useState("recommended"),
     [queued, Q] = useState(new Set()),
-    [grabbing, G] = useState("");
+    [grabbing, G] = useState(""),
+    [confirmError, SetConfirmError] = useState("");
+  const grabInFlight = React.useRef(false);
   const mounted = React.useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -486,17 +495,22 @@ function ReleaseSearch({ service, target, back, refresh }) {
     }
   }
   async function grab(x) {
-    if (!window.confirm("Queue this release?\n" + x.title)) return;
+    if (grabInFlight.current || !x.allowed || queued.has(x.selection)) return;
+    grabInFlight.current = true;
     G(x.selection);
-    E("");
+    SetConfirmError("");
     try {
       await api("/api/release-grab", { selection: x.selection });
-      Q((old) => new Set([...old, x.selection]));
+      if (mounted.current) {
+        Q((old) => new Set([...old, x.selection]));
+        setConfirmation(null);
+      }
       refresh?.();
     } catch (e) {
-      E(e.message);
+      if (mounted.current) SetConfirmError(e.message);
     } finally {
-      G("");
+      grabInFlight.current = false;
+      if (mounted.current) G("");
     }
   }
   let display = (rows || []).filter(
@@ -634,7 +648,10 @@ function ReleaseSearch({ service, target, back, refresh }) {
                           !x.allowed || queued.has(x.selection) || !!grabbing
                         }
                         loading={grabbing === x.selection}
-                        onClick={() => grab(x)}
+                        onClick={() => {
+                          SetConfirmError("");
+                          setConfirmation(x);
+                        }}
                       >
                         {queued.has(x.selection) ? "Queued" : "Download"}
                       </Button>
@@ -646,6 +663,83 @@ function ReleaseSearch({ service, target, back, refresh }) {
           </>
         )
       )}
+      <Modal
+        opened={!!confirmation}
+        onClose={() => {
+          if (!grabInFlight.current) setConfirmation(null);
+        }}
+        title={
+          <Group gap="sm" wrap="nowrap">
+            <ThemeIcon size={36} radius="md" variant="light" color="blue">
+              <IconDownload size={20} />
+            </ThemeIcon>
+            <Text fw={700} size="lg">
+              Queue release?
+            </Text>
+          </Group>
+        }
+        centered
+        size="sm"
+        radius="md"
+        zIndex={410}
+        classNames={{ content: "release-confirm-modal" }}
+        padding="lg"
+        closeOnEscape={!grabbing}
+        closeOnClickOutside={!grabbing}
+        withCloseButton={!grabbing}
+        overlayProps={{ backgroundOpacity: 0.65, blur: 2 }}
+      >
+        {confirmation && (
+          <Stack gap="md">
+            <Text size="sm" c="dimmed">
+              Send this release to your download queue?
+            </Text>
+            <Paper withBorder p="sm" radius="sm" bg="dark.7">
+              <Stack gap="xs">
+                <Text fw={600} size="sm" style={{ overflowWrap: "anywhere" }}>
+                  {confirmation.title}
+                </Text>
+                <Group gap={6}>
+                  <Badge variant="light" color="blue">
+                    {confirmation.quality || "Unknown"}
+                  </Badge>
+                  {releaseCodec(confirmation) !== "Unknown" && (
+                    <Badge variant="light" color="gray">
+                      {releaseCodec(confirmation)}
+                    </Badge>
+                  )}
+                </Group>
+                <Text size="xs" c="dimmed">
+                  {confirmation.indexer} · {bytes(confirmation.size)} ·{" "}
+                  {confirmation.age ?? "—"} days
+                </Text>
+              </Stack>
+            </Paper>
+            {confirmError && (
+              <Alert color="red" role="alert">
+                {confirmError}
+              </Alert>
+            )}
+            <Group grow gap="sm" wrap="nowrap">
+              <Button
+                variant="default"
+                data-autofocus
+                disabled={!!grabbing}
+                onClick={() => setConfirmation(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                leftSection={<IconDownload size={17} />}
+                loading={!!grabbing}
+                onClick={() => grab(confirmation)}
+              >
+                Download
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
     </Stack>
   );
 }
@@ -821,7 +915,8 @@ export function Detail({
 }) {
   const [d, D] = useState(null),
     [err, E] = useState(""),
-    [target, Target] = useState(null);
+    [target, Target] = useState(null),
+    [confirmation, SetConfirmation] = useState(null);
   const tv = service === "sonarr";
   const queueKey = tv
     ? episodeQueue
@@ -857,6 +952,9 @@ export function Detail({
     <Modal
       opened
       onClose={close}
+      trapFocus={!confirmation}
+      closeOnEscape={!confirmation}
+      closeOnClickOutside={!confirmation}
       size="85rem"
       fullScreen={window.innerWidth < 600}
       title={<Title order={3}>{item.title}</Title>}
@@ -872,6 +970,8 @@ export function Detail({
           target={target}
           back={() => Target(null)}
           refresh={refresh}
+          confirmation={confirmation}
+          setConfirmation={SetConfirmation}
         />
       ) : (
         <Stack>
