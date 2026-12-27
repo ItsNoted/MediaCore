@@ -72,6 +72,12 @@ import "./styles.css";
 import { MediaPoster } from "./posters.jsx";
 import { Wordmark } from "./wordmark.jsx";
 import {
+  ensureHistoryEntry,
+  historyDepth,
+  installBackSwipe,
+  pushAppPage,
+} from "./swipe-navigation.mjs";
+import {
   CollectionFilters,
   useLibraryCollections,
 } from "./collection_filters.jsx";
@@ -1330,7 +1336,8 @@ function App() {
   const signatures = React.useRef({});
   const go = useCallback(
     (path) => {
-      if (location.pathname !== path) history.pushState(null, "", path);
+      ensureHistoryEntry(history);
+      if (location.pathname !== path) pushAppPage(history, path);
       P(path);
       close();
       window.scrollTo(0, 0);
@@ -1344,6 +1351,7 @@ function App() {
     }
   }, [page]);
   useEffect(() => {
+    ensureHistoryEntry(history);
     let fn = () => P(location.pathname);
     window.addEventListener("popstate", fn);
     return () => window.removeEventListener("popstate", fn);
@@ -1396,6 +1404,25 @@ function App() {
     return refreshRef.current;
   }, []);
   const pollEnabled = !!auth && !setup;
+  useEffect(() => {
+    if (!pollEnabled || opened || adding || detail) return;
+    const root = document.querySelector(".media-shell .mantine-AppShell-main");
+    if (!root) return;
+    const mobile = window.matchMedia(
+      "(max-width: 991px) and (pointer: coarse)",
+    );
+    return installBackSwipe({
+      root,
+      enabled: () =>
+        mobile.matches &&
+        historyDepth(history.state) > 0 &&
+        !document.querySelector('[role="dialog"][aria-modal="true"]'),
+      goBack: () => {
+        if (historyDepth(history.state) > 0) history.back();
+      },
+    });
+  }, [pollEnabled, opened, adding, detail]);
+
   const pollState = useCallback(async () => {
     await refresh();
     return LIBRARY_MS;
