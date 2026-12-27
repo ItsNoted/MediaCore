@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { episodeDownload } from "./episode-progress.mjs";
+import {
+  cachedSuggestions,
+  recentSearches,
+  saveSearch,
+  readPopular,
+} from "./discover-cache.mjs";
+import "./add-media.css";
 import { services, fmt, bytes, api, Poster } from "./posters.jsx";
 import { ReleaseFilters } from "./releaseFilters.jsx";
 import {
@@ -61,7 +68,15 @@ import {
   IconFolderCheck,
   IconInbox,
 } from "@tabler/icons-react";
-export function AddMedia({ service, close, refresh, initial }) {
+export function AddMedia({
+  service,
+  close,
+  refresh,
+  initial,
+  library = [],
+  onSuggestion,
+  onBrowse,
+}) {
   const s = services[service];
   const [term, T] = useState(initial?.title || ""),
     [matches, M] = useState(null),
@@ -74,6 +89,39 @@ export function AddMedia({ service, close, refresh, initial }) {
     [availability, V] = useState("released"),
     [busy, B] = useState(false),
     [error, E] = useState("");
+  const mobile = window.innerWidth < 600;
+  const discoveryKind = service === "sonarr" ? "tv" : "movie";
+  const [history, History] = useState(() => recentSearches(service));
+  const [suggestions, Suggestions] = useState(() => readPopular(discoveryKind));
+  const showEmpty =
+    mobile &&
+    !initial &&
+    !selected &&
+    matches === null &&
+    !busy &&
+    !term.trim();
+  useEffect(() => {
+    if (!mobile || initial) return;
+    let active = true;
+    cachedSuggestions(discoveryKind).then((rows) => {
+      if (active) Suggestions(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mobile, discoveryKind, initial]);
+  const idKey = service === "sonarr" ? "tvdbId" : "tmdbId";
+  const owned = (item) =>
+    library.some(
+      (x) =>
+        (item[idKey] && x[idKey] === item[idKey]) ||
+        (String(x.title || "").toLowerCase() ===
+          String(item.title || "").toLowerCase() &&
+          String(x.year || "") === String(item.year || "")),
+    );
+  const recommended = (suggestions || [])
+    .filter((item) => item.poster && !owned(item))
+    .slice(0, 9);
   useEffect(() => {
     let active = true;
     api("/api/" + service + "/add-options")
@@ -123,14 +171,16 @@ export function AddMedia({ service, close, refresh, initial }) {
       active = false;
     };
   }, [service, initial]);
-  async function search(e) {
-    e.preventDefault();
-    if (!term.trim()) return;
+  async function search(e, query = term) {
+    e?.preventDefault();
+    if (!query.trim() || busy) return;
+    T(query);
+    History(saveSearch(service, query));
     B(true);
     E("");
     S(null);
     try {
-      M((await api("/api/lookup", { service, term: term.trim() })).results);
+      M((await api("/api/lookup", { service, term: query.trim() })).results);
     } catch (e) {
       E(e.message);
     } finally {
@@ -176,7 +226,10 @@ export function AddMedia({ service, close, refresh, initial }) {
               label={"Find a " + s.singular}
               placeholder="Search by title"
               value={term}
-              onChange={(e) => T(e.currentTarget.value)}
+              onChange={(e) => {
+                T(e.currentTarget.value);
+                if (!e.currentTarget.value.trim() && !selected) M(null);
+              }}
               leftSection={<IconSearch size={17} />}
               flex={1}
               autoFocus={window.innerWidth >= 600}
@@ -186,6 +239,74 @@ export function AddMedia({ service, close, refresh, initial }) {
             </Button>
           </Group>
         </form>
+        {showEmpty && (
+          <Stack gap="md" className="mobile-add-empty">
+            {history.length > 0 && (
+              <Stack gap={6}>
+                <Text size="xs" fw={650} c="dimmed">
+                  Recent searches
+                </Text>
+                <Group gap={6} wrap="wrap">
+                  {history.map((query) => (
+                    <Button
+                      key={query}
+                      size="compact-xs"
+                      radius="xl"
+                      variant="default"
+                      className="mobile-add-chip"
+                      onClick={() => search(null, query)}
+                    >
+                      {query}
+                    </Button>
+                  ))}
+                </Group>
+              </Stack>
+            )}
+            <Group justify="space-between" align="center" wrap="nowrap">
+              <Title order={4}>
+                Discover {service === "sonarr" ? "TV shows" : "movies"}
+              </Title>
+              <Button variant="subtle" size="compact-sm" onClick={onBrowse}>
+                Browse all
+              </Button>
+            </Group>
+            {recommended.length > 0 ? (
+              <div className="mobile-add-poster-grid">
+                {recommended.map((item) => (
+                  <UnstyledButton
+                    key={item.id}
+                    aria-label={"Explore " + item.title}
+                    className="mobile-add-poster-tile"
+                    onClick={() => onSuggestion?.(item)}
+                  >
+                    <AspectRatio ratio={2 / 3} className="mobile-add-poster">
+                      <Image
+                        src={item.poster}
+                        alt={item.title + " poster"}
+                        fit="cover"
+                        loading="lazy"
+                      />
+                    </AspectRatio>
+                    <Text size="xs" fw={600} lineClamp={2}>
+                      {item.title}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {item.year || ""}
+                    </Text>
+                  </UnstyledButton>
+                ))}
+              </div>
+            ) : (
+              <Paper withBorder p="md" radius="md">
+                <Text size="sm" c="dimmed">
+                  {suggestions === null && service === "sonarr"
+                    ? "Looking for popular titles in your Discover index…"
+                    : "Search for a title or open Discover to browse recommendations."}
+                </Text>
+              </Paper>
+            )}
+          </Stack>
+        )}
         {error && (
           <Alert color="red" icon={<IconAlertCircle size={18} />}>
             {error}

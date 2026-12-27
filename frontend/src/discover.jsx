@@ -37,6 +37,7 @@ import {
   IconChevronRight,
 } from "@tabler/icons-react";
 import "./discover.css";
+import { rememberPopular } from "./discover-cache.mjs";
 async function call(url, body) {
   const r = await fetch(
     url,
@@ -276,8 +277,15 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
     </Modal>
   );
 }
-export function Discover({ data, openAdd, openDetail, go, initialActor }) {
-  const [kind, K] = useState(initialActor?.kind || "tv"),
+export function Discover({
+  data,
+  openAdd,
+  openDetail,
+  go,
+  initialActor,
+  initialKind,
+}) {
+  const [kind, K] = useState(initialActor?.kind || initialKind?.kind || "tv"),
     [mode, M] = useState("popular"),
     [network, N] = useState(""),
     [genre, G] = useState(""),
@@ -298,6 +306,18 @@ export function Discover({ data, openAdd, openDetail, go, initialActor }) {
       Preview(null);
     }
   }, [initialActor]);
+  useEffect(() => {
+    if (!initialKind) return;
+    K(initialKind.kind);
+    Actor(null);
+    M("popular");
+    N("");
+    G("");
+    T("");
+    S("");
+    P(1);
+    Preview(null);
+  }, [initialKind]);
   const service = kind === "tv" ? "sonarr" : "radarr",
     key = kind === "tv" ? "tvdbId" : "tmdbId",
     lib = data?.[service]?.library || [];
@@ -315,6 +335,15 @@ export function Discover({ data, openAdd, openDetail, go, initialActor }) {
           if (active) {
             D(x);
             if (!actor) GO(x.genres || []);
+            if (
+              !actor &&
+              mode === "popular" &&
+              !network &&
+              !genre &&
+              !search &&
+              page === 1
+            )
+              rememberPopular(kind, x);
             E("");
           }
         })

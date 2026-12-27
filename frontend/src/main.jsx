@@ -757,13 +757,12 @@ function Overview({ d, go, run, busy, openDetail, openAdd }) {
     </Stack>
   );
 }
-function Library({ name, data, run, busy, openAdd, openDetail }) {
+function Library({ name, data, run, busy, openDetail }) {
   const [search, S] = useState(""),
     [tab, T] = useState("library"),
     [sort, Q] = useState("recent");
   const collections = useLibraryCollections(name, data);
   let tv = name === "sonarr",
-    s = SERVICES[name],
     rows = collections.filtered
       .filter((x) =>
         String(x.title || "")
@@ -791,25 +790,6 @@ function Library({ name, data, run, busy, openAdd, openDetail }) {
             monitored
           </Text>
         </Stack>
-        <Group gap="xs">
-          <ActionIcon
-            variant="default"
-            size="lg"
-            component="a"
-            href={data?.url || undefined}
-            target="_blank"
-            aria-label={"Open " + s.label}
-          >
-            <IconExternalLink size={18} />
-          </ActionIcon>
-          <Button
-            leftSection={<IconPlus size={18} />}
-            onClick={() => openAdd(name)}
-            disabled={!data?.online}
-          >
-            Add {tv ? "series" : "movie"}
-          </Button>
-        </Group>
       </Group>
       <Tabs value={tab} onChange={T}>
         <Tabs.List>
@@ -1322,6 +1302,7 @@ function App() {
   const [adding, Add] = useState(null),
     [detail, Show] = useState(null);
   const [discoverActor, DiscoverActor] = useState(null);
+  const [discoverKind, DiscoverKind] = useState(null);
   const [collapsed, Collapse] = useState(() => {
     try {
       return localStorage.getItem("media-control-sidebar") === "collapsed";
@@ -1357,7 +1338,10 @@ function App() {
     [close],
   );
   useEffect(() => {
-    if (page !== "/discover") DiscoverActor(null);
+    if (page !== "/discover") {
+      DiscoverActor(null);
+      DiscoverKind(null);
+    }
   }, [page]);
   useEffect(() => {
     let fn = () => P(location.pathname);
@@ -1710,7 +1694,6 @@ function App() {
                 data={data[page.slice(1)]}
                 run={run}
                 busy={busy}
-                openAdd={Add}
                 openDetail={openDetail}
               />
             ) : page === "/download-statistics" ? (
@@ -1720,6 +1703,7 @@ function App() {
                 data={data}
                 go={go}
                 initialActor={discoverActor}
+                initialKind={discoverKind}
                 openAdd={(service, item) => Add({ service, item })}
                 openDetail={openDetail}
               />
@@ -1777,6 +1761,28 @@ function App() {
             initial={typeof adding === "object" ? adding.item : null}
             close={() => Add(null)}
             refresh={refresh}
+            library={
+              data?.[typeof adding === "string" ? adding : adding.service]
+                ?.library || []
+            }
+            onSuggestion={(item) =>
+              Add({
+                service: typeof adding === "string" ? adding : adding.service,
+                item,
+              })
+            }
+            onBrowse={() => {
+              DiscoverActor(null);
+              DiscoverKind({
+                kind:
+                  (typeof adding === "string" ? adding : adding.service) ===
+                  "sonarr"
+                    ? "tv"
+                    : "movie",
+              });
+              Add(null);
+              go("/discover");
+            }}
           />
         </React.Suspense>
       )}
@@ -1796,6 +1802,7 @@ function App() {
             episodeQueue={data?.sonarr?.queue || []}
             sabQueue={data?.sabnzbd?.queue || []}
             onActor={(kind, person) => {
+              DiscoverKind(null);
               DiscoverActor({ kind, person });
               Show(null);
               go("/discover");

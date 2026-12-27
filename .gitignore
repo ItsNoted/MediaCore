@@ -3,6 +3,7 @@
 !/.gitignore
 !/.dockerignore
 !/README.md
+!/SECURITY-STATUS.md
 !/LICENSE
 !/Dockerfile
 !/compose.yaml
