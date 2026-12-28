@@ -96,6 +96,82 @@ export function Poster({ service, item }) {
     </AspectRatio>
   );
 }
+// Mouse dragging scrolls the desktop overview without converting a drag into
+// a poster click. Native touch scrolling and poster long-press stay unchanged.
+export function PosterRail({ children }) {
+  const drag = useRef(null);
+  const suppressClick = useRef(false);
+
+  function begin(event) {
+    suppressClick.current = false;
+    const rail = event.currentTarget;
+    if (
+      event.pointerType !== "mouse" ||
+      !event.isPrimary ||
+      event.button !== 0 ||
+      !window.matchMedia("(min-width: 768px)").matches ||
+      rail.scrollWidth <= rail.clientWidth
+    )
+      return;
+    drag.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      left: rail.scrollLeft,
+      active: false,
+    };
+  }
+  function move(event) {
+    const start = drag.current;
+    const rail = event.currentTarget;
+    if (!start || start.id !== event.pointerId) return;
+    const delta = event.clientX - start.x;
+    if (!start.active && Math.abs(delta) < 6) return;
+    if (!start.active) {
+      start.active = true;
+      suppressClick.current = true;
+      rail.setPointerCapture(event.pointerId);
+      rail.dataset.dragging = "true";
+    }
+    event.preventDefault();
+    rail.scrollLeft = start.left - delta;
+  }
+  function finish(event) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    drag.current = null;
+    delete event.currentTarget.dataset.dragging;
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+
+  return (
+    <div
+      className="poster-strip poster-drag-rail"
+      onPointerEnter={(event) => {
+        const rail = event.currentTarget;
+        rail.dataset.scrollable = String(rail.scrollWidth > rail.clientWidth);
+      }}
+      onPointerDown={begin}
+      onPointerMove={move}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+      onLostPointerCapture={finish}
+      onPointerLeave={(event) => {
+        if (!drag.current?.active) finish(event);
+      }}
+      onClickCapture={(event) => {
+        if (suppressClick.current && event.detail !== 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          suppressClick.current = false;
+        }
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function MediaPoster({ service, item, onClick, run, busy = false }) {
   const [opened, SetOpened] = useState(false);
   const posterRef = useRef(null);

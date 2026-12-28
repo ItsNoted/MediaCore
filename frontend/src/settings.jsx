@@ -11,14 +11,9 @@ import {
   Loader,
   Switch,
   Anchor,
+  Paper,
 } from "@mantine/core";
-import {
-  IconBell,
-  IconInbox,
-  IconDownload,
-  IconFolderCheck,
-  IconMovie,
-} from "@tabler/icons-react";
+import { IconBell } from "@tabler/icons-react";
 import { api } from "./posters.jsx";
 import { DiscoverSettings } from "./discover.jsx";
 import { ConnectionSettings, NtfyConnection } from "./connections.jsx";
@@ -56,29 +51,21 @@ export function Settings({ refresh }) {
       key: "snatched",
       label: "Snatched",
       desc: "Sonarr or Radarr queues a release",
-      icon: IconInbox,
-      color: "blue",
     },
     {
       key: "downloaded",
       label: "Download completed",
       desc: "SABnzbd finishes a download",
-      icon: IconDownload,
-      color: "cyan",
     },
     {
       key: "imported",
       label: "Added to library",
       desc: "Sonarr or Radarr imports the file",
-      icon: IconFolderCheck,
-      color: "green",
     },
     {
       key: "available",
       label: "Movie release alerts",
       desc: "A monitored missing movie has a release approved by Radarr (not CAM or telesync). One alert per movie; no download.",
-      icon: IconMovie,
-      color: "violet",
     },
   ];
   return (
@@ -115,40 +102,48 @@ export function Settings({ refresh }) {
           ) : (
             <>
               <NtfyConnection settings={d} onSaved={D} />
-              <Stack gap={0}>
-                {options.map((o) => (
-                  <Group
-                    key={o.key}
-                    justify="space-between"
-                    wrap="nowrap"
-                    className="settings-option"
-                  >
-                    <Group wrap="nowrap" gap="md" style={{ minWidth: 0 }}>
-                      <ThemeIcon
-                        variant="light"
-                        radius="md"
-                        size="xl"
-                        color={o.color}
-                      >
-                        <o.icon size={21} stroke={1.7} />
-                      </ThemeIcon>
-                      <Stack gap={3} style={{ minWidth: 0 }}>
+              <Paper
+                withBorder
+                radius="md"
+                p="md"
+                className="notification-switch-card"
+              >
+                <Stack gap={3} mb="sm">
+                  <Title order={4}>Configure notifications</Title>
+                  <Text size="sm" c="dimmed">
+                    Choose which alerts you want to receive.
+                  </Text>
+                </Stack>
+                <Stack gap={0}>
+                  {options.map((o) => (
+                    <Group
+                      key={o.key}
+                      justify="space-between"
+                      wrap="nowrap"
+                      className="settings-option"
+                      gap="sm"
+                    >
+                      <Stack gap={3} style={{ minWidth: 0, flex: 1 }}>
                         <Text fw={600}>{o.label}</Text>
-                        <Text c="dimmed" size="sm">
+                        <Text c="dimmed" size="sm" lh={1.5}>
                           {o.desc}
                         </Text>
                       </Stack>
+                      <Switch
+                        size="lg"
+                        onLabel="ON"
+                        offLabel="OFF"
+                        color="blue"
+                        aria-label={o.label + " notifications"}
+                        checked={!!d[o.key]}
+                        disabled={busy}
+                        style={{ flexShrink: 0 }}
+                        onChange={(e) => save(o.key, e.currentTarget.checked)}
+                      />
                     </Group>
-                    <Switch
-                      aria-label={o.label + " notifications"}
-                      checked={!!d[o.key]}
-                      disabled={busy}
-                      style={{ flexShrink: 0 }}
-                      onChange={(e) => save(o.key, e.currentTarget.checked)}
-                    />
-                  </Group>
-                ))}
-              </Stack>
+                  ))}
+                </Stack>
+              </Paper>
             </>
           )}
         </Stack>

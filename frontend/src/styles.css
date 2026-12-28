@@ -2048,3 +2048,118 @@ body {
     font-size: 12px;
   }
 }
+
+/* Mantine's card-with-switches pattern for notification preferences. */
+.notification-switch-card {
+  background: linear-gradient(
+    270deg,
+    #203750 0%,
+    #192b40 32%,
+    #151e2c 67%,
+    #11151d 100%
+  );
+  min-width: 0;
+}
+.notification-switch-card .settings-option {
+  padding: 15px 0;
+}
+.notification-switch-card .settings-option:last-child {
+  padding-bottom: 0;
+}
+.notification-switch-card .mantine-Switch-trackLabel {
+  font-weight: 700;
+}
+@media (max-width: 767px) {
+  .notification-switch-card {
+    padding: 14px;
+  }
+}
+
+
+/* Desktop poster rails remain scrollable without a visible scrollbar. */
+@media (min-width: 768px) {
+  .poster-drag-rail {
+    scrollbar-width: none;
+  }
+  .poster-drag-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .poster-drag-rail[data-scrollable="true"],
+  .poster-drag-rail[data-scrollable="true"] .media-poster {
+    cursor: grab;
+  }
+  .poster-drag-rail[data-dragging="true"],
+  .poster-drag-rail[data-dragging="true"] .media-poster {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .poster-drag-rail[data-dragging="true"] .media-poster {
+    transform: none;
+  }
+}
+
+
+/* The overview starts with the metrics, with its heading available to readers. */
+.overview-accessible-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Desktop branding lives in the rail; the right-side tools stand alone. */
+.sidebar-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+  min-height: 42px;
+}
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  color: inherit;
+  min-width: 0;
+}
+.sidebar-brand .mediacore-glyphs {
+  width: 137px;
+  max-width: 100%;
+}
+.sidebar-app-icon {
+  display: block;
+  width: 43px;
+  height: 43px;
+  object-fit: contain;
+}
+.media-shell[data-sidebar="collapsed"] .sidebar-brand-row {
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+@media (min-width: 62em) {
+  .media-shell .media-header {
+    position: absolute;
+    left: auto;
+    right: 0;
+    width: auto;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .media-shell .mobile-header-brand {
+    display: none;
+  }
+  .media-shell .media-sidebar {
+    top: 0;
+    height: 100dvh;
+  }
+  .media-shell .mantine-AppShell-main {
+    padding-top: calc(var(--app-shell-header-offset, 48px) + 8px) !important;
+  }
+}

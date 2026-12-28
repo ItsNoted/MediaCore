@@ -71,10 +71,12 @@ import {
 } from "@tabler/icons-react";
 import "@mantine/core/styles.css";
 import "./styles.css";
-import { MediaPoster } from "./posters.jsx";
+import { MediaPoster, PosterRail } from "./posters.jsx";
 import { Wordmark } from "./wordmark.jsx";
+import mediaCoreIcon from "./brand-assets/mediacore-nav-icon.png";
 import { DiscoverMore } from "./discover-more.jsx";
 import { HeaderTools, AboutPage } from "./header-tools.jsx";
+import { LibraryQuickSearch } from "./library-search.jsx";
 import { clearBrowsePages } from "./discover-cache.mjs";
 import {
   ensureHistoryEntry,
@@ -116,6 +118,7 @@ const DownloadStatistics = lazyNamed(
   () => import("./download-statistics.jsx"),
   "DownloadStatistics",
 );
+const ActivityPage = lazyNamed(() => import("./activity.jsx"), "ActivityPage");
 const Onboarding = lazyNamed(() => import("./onboarding.jsx"), "Onboarding");
 
 function PageLoading() {
@@ -670,16 +673,7 @@ function Overview({ d, go, run, busy, openDetail, openAdd, openProvider }) {
   let sab = d?.sabnzbd;
   return (
     <Stack gap="xl" className="overview-layout">
-      <Group
-        justify="space-between"
-        align="end"
-        wrap="wrap"
-        className="overview-heading"
-      >
-        <Title order={1} className="page-title">
-          Overview
-        </Title>
-      </Group>
+      <h1 className="overview-accessible-title">Overview</h1>
       <div className="status-ribbon overview-metrics">
         {[
           {
@@ -702,6 +696,7 @@ function Overview({ d, go, run, busy, openDetail, openAdd, openProvider }) {
           },
           {
             name: "sabnzbd",
+            path: "/activity",
             label: "Activity",
             icon: IconActivity,
             accent: "teal",
@@ -720,11 +715,11 @@ function Overview({ d, go, run, busy, openDetail, openAdd, openProvider }) {
             key={x.name}
             className={"overview-metric metric-" + x.accent}
             component="a"
-            href={"/" + x.name}
+            href={x.path || "/" + x.name}
             onClick={(e) => {
               if (e.ctrlKey || e.metaKey) return;
               e.preventDefault();
-              go("/" + x.name);
+              go(x.path || "/" + x.name);
             }}
           >
             <div className="overview-metric-copy">
@@ -785,7 +780,7 @@ function Overview({ d, go, run, busy, openDetail, openAdd, openProvider }) {
             </Button>
           </Group>
           {d[n]?.library?.length ? (
-            <div className="poster-strip">
+            <PosterRail>
               {[...(d[n]?.library || [])]
                 .sort((a, b) =>
                   String(b.added || "").localeCompare(String(a.added || "")),
@@ -801,7 +796,7 @@ function Overview({ d, go, run, busy, openDetail, openAdd, openProvider }) {
                     busy={busy}
                   />
                 ))}
-            </div>
+            </PosterRail>
           ) : (
             <EmptyPosterStrip service={n} data={d[n]} go={go} />
           )}
@@ -1221,6 +1216,7 @@ const NAV_GROUPS = [
 const NAV_ITEMS = {
   ...Object.fromEntries(PAGES.map((x) => [x.path, x])),
   "/settings": { path: "/settings", name: "Settings", icon: IconSettings },
+  "/about": { path: "/about", name: "About MediaCore", icon: IconInfoCircle },
   "/logout": { path: "/logout", name: "Log out", icon: IconLogout },
 };
 function MobileBottomNav({ page, go, data }) {
@@ -1292,10 +1288,24 @@ function MobileBottomNav({ page, go, data }) {
     </nav>
   );
 }
-function SidebarLinks({ page, go, collapsed = false, data, onLogout }) {
+function SidebarLinks({
+  page,
+  go,
+  collapsed = false,
+  data,
+  onLogout,
+  mobile = false,
+}) {
+  const groups = mobile
+    ? NAV_GROUPS.map((group) =>
+        group.label === "System"
+          ? { ...group, paths: [...group.paths, "/about", "/logout"] }
+          : group,
+      )
+    : NAV_GROUPS;
   return (
     <Stack gap={16} className="sidebar-groups">
-      {NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <Box key={group.label} className="sidebar-group">
           {collapsed ? (
             <Divider mb={8} />
@@ -1773,7 +1783,7 @@ function App() {
     <AppShell
       className="media-shell"
       data-sidebar={collapsed ? "collapsed" : "expanded"}
-      header={{ height: 64 }}
+      header={{ height: { base: 64, md: 48 } }}
       navbar={{
         width: collapsed ? 64 : 224,
         breakpoint: "md",
@@ -1783,14 +1793,14 @@ function App() {
       transitionDuration={180}
       withBorder
     >
-      <AppShell.Header>
+      <AppShell.Header className="media-header">
         <Group
           h="100%"
           px={{ base: "md", sm: "lg" }}
           justify="space-between"
           wrap="nowrap"
         >
-          <Group gap="sm" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap" className="mobile-header-brand">
             <Burger
               opened={opened}
               onClick={toggle}
@@ -1826,6 +1836,7 @@ function App() {
             </Tooltip>
             <Tooltip label="Log out">
               <ActionIcon
+                visibleFrom="md"
                 variant="subtle"
                 color="gray"
                 aria-label="Log out"
@@ -1836,6 +1847,7 @@ function App() {
             </Tooltip>
             <Tooltip label="About MediaCore">
               <ActionIcon
+                visibleFrom="md"
                 className="header-info-button"
                 size={34}
                 variant="subtle"
@@ -1851,7 +1863,24 @@ function App() {
         </Group>
       </AppShell.Header>
       <AppShell.Navbar p={collapsed ? 8 : 12} className="media-sidebar">
-        <AppShell.Section className="sidebar-toggle-row">
+        <AppShell.Section className="sidebar-brand-row">
+          <a
+            href="/"
+            className="sidebar-brand mediacore-wordmark"
+            aria-label="MediaCore home"
+            onClick={(event) => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+                return;
+              event.preventDefault();
+              go("/");
+            }}
+          >
+            {collapsed ? (
+              <img className="sidebar-app-icon" src={mediaCoreIcon} alt="" />
+            ) : (
+              <Wordmark />
+            )}
+          </a>
           <Tooltip
             label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             position="right"
@@ -1871,7 +1900,22 @@ function App() {
             </ActionIcon>
           </Tooltip>
         </AppShell.Section>
-        <AppShell.Section grow component={ScrollArea} type="auto">
+        <AppShell.Section
+          mb={collapsed ? 10 : 0}
+          className={collapsed ? "sidebar-toggle-row" : undefined}
+        >
+          <LibraryQuickSearch
+            data={data}
+            collapsed={collapsed}
+            expand={toggleSidebar}
+            onSelect={openDetail}
+          />
+        </AppShell.Section>
+        <AppShell.Section
+          grow
+          component={ScrollArea}
+          type={collapsed ? "never" : "auto"}
+        >
           <SidebarLinks
             page={page}
             go={go}
@@ -1892,7 +1936,24 @@ function App() {
         size={270}
         padding="md"
       >
-        <SidebarLinks page={page} go={go} data={data} onLogout={logout} />
+        <LibraryQuickSearch
+          data={data}
+          mobile
+          onSelect={(service, item) => {
+            close();
+            openDetail(service, item);
+          }}
+        />
+        <SidebarLinks
+          page={page}
+          go={go}
+          data={data}
+          mobile
+          onLogout={() => {
+            close();
+            void logout();
+          }}
+        />
       </Drawer>
       <AppShell.Main>
         <Container fluid p={0} className="main-content">
@@ -1923,6 +1984,8 @@ function App() {
                 busy={busy}
                 openDetail={openDetail}
               />
+            ) : page === "/activity" ? (
+              <ActivityPage data={data} go={go} />
             ) : page === "/download-statistics" ? (
               <DownloadStatistics />
             ) : page === "/discover" ? (

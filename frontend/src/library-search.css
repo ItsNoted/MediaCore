@@ -1,0 +1,27 @@
+.sidebar-library-search {
+  min-width: 0;
+  width: 100%;
+  margin-bottom: 14px;
+}
+.sidebar-library-search .mantine-TextInput-input {
+  background: #171c24;
+  border-color: #3b4654;
+  min-width: 0;
+}
+.sidebar-library-search .mantine-TextInput-input:focus {
+  border-color: #6394d4;
+}
+.sidebar-search-dropdown {
+  background: #202936;
+  border-color: #394a5c;
+  box-shadow: 0 12px 28px #0006;
+}
+.sidebar-search-option {
+  min-height: 44px;
+  padding: 8px;
+}
+@media (max-width: 991px) {
+  .sidebar-library-search .mantine-TextInput-input {
+    font-size: 16px;
+  }
+}

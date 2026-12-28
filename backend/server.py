@@ -11,6 +11,7 @@ import gzip
 from functools import lru_cache
 import threading
 import notifications
+import activity_feed
 import media_statistics
 import storage_explorer
 import library_collections
@@ -1185,6 +1186,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(200, onboarding.status())
                 if onboarding.required():
                     return self.js(403, {"error": "Complete setup first"})
+                if path == "/api/activity":
+                    return self.js(200, activity_feed.recent_activity(STATE, arr, sab))
                 if path == "/api/state":
                     return self.js(200, snapshot(), cookie=tok)
                 if path == "/api/sab-queue":
@@ -1384,6 +1387,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/whats-next",
                     "/settings",
                     "/download-statistics",
+                    "/activity",
                     "/about",
                 )
             ):
