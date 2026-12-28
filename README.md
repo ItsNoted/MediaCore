@@ -13,6 +13,7 @@ A mobile-first, self-hosted dashboard for Sonarr, Radarr, and SABnzbd. Discover 
 - English-language discovery by network, streaming provider, genre and year, with TVmaze and optional TMDB integration. Hide titles already in the library and open newly added series without losing your place.
 - Upcoming episode calendar with mobile week view, recently added media, release filtering, and smart collections.
 - Live download queue, automatic search progress, download statistics and storage insights. Native SABnzbd 30-minute pause with a countdown.
+- A discreet queue indicator shows active downloads and opens progress details without repeated toast alerts.
 - Optional ntfy notifications for snatched releases, completed downloads, library imports, and available movies. Movie availability alerts are off by default, check monitored missing movies with Radarr-approved non-CAM/non-telesync releases, and never start downloads. Configure ntfy in Settings ([ntfy on GitHub](https://github.com/binwiederhier/ntfy)).
 - Local authentication and private, write-only API-key settings with connection tests.
 
