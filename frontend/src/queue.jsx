@@ -14,6 +14,8 @@ import {
   IconArrowUp,
   IconArrowDown,
   IconGripVertical,
+  IconDotsVertical,
+  IconChevronUp,
   IconPlayerPause,
   IconPlayerPlay,
   IconTrash,
@@ -49,23 +51,36 @@ export function ManagedSabQueue({
   Empty,
   percent,
   speed,
+  confirmAction,
 }) {
   const rows = data?.queue || [];
   const drag = useRef(null);
   const [marker, M] = useState(null);
+  const [expandedJob, setExpandedJob] = useState(null);
   const send = (action, id, extra = {}) =>
     run({ service: "sabnzbd", action, id, ...extra });
   function move(id, target, placement) {
     const source = rows.find((r) => r.nzo_id === id),
       dest = rows.find((r) => r.nzo_id === target);
     if (busy || id === target || !source || !dest) return;
-    if (
-      priorityValue(source.priority) !== priorityValue(dest.priority) &&
-      !window.confirm(
-        "Reordering across priorities may also change this job’s priority. Continue?",
-      )
-    )
+    if (priorityValue(source.priority) !== priorityValue(dest.priority)) {
+      confirmAction({
+        title: "Move across priorities?",
+        message:
+          "Reordering across priorities may also change this download’s priority.",
+        name: nameFor(source),
+        label: "Move download",
+        color: "yellow",
+        payload: {
+          service: "sabnzbd",
+          action: "move-job",
+          id,
+          target,
+          placement,
+        },
+      });
       return;
+    }
     send("move-job", id, { target, placement });
   }
   function step(i, dir) {
@@ -120,19 +135,31 @@ export function ManagedSabQueue({
   function changePriority(x, e) {
     const priority = Number(e.currentTarget.value);
     if (!levels.some(([p]) => p === priority)) return;
-    if (
-      priority === 2 &&
-      !window.confirm("Set Force priority? This can override a paused queue.")
-    )
+    const resumes = x.status === "Paused" && ![-2, -4].includes(priority);
+    if (priority === 2 || resumes) {
+      confirmAction({
+        title:
+          priority === 2
+            ? "Set Force priority?"
+            : "Change paused download priority?",
+        message: [
+          priority === 2 && "Force priority can override a paused queue.",
+          resumes && "Changing priority may resume this paused download.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        name: nameFor(x),
+        label: "Set priority",
+        color: "yellow",
+        payload: {
+          service: "sabnzbd",
+          action: "priority-job",
+          id: x.nzo_id,
+          priority,
+        },
+      });
       return;
-    if (
-      x.status === "Paused" &&
-      ![-2, -4].includes(priority) &&
-      !window.confirm(
-        "Changing priority may resume this paused download. Continue?",
-      )
-    )
-      return;
+    }
     send("priority-job", x.nzo_id, { priority });
   }
   if (!data?.online)
@@ -144,6 +171,14 @@ export function ManagedSabQueue({
   if (!rows.length) return <Empty>No active downloads</Empty>;
   return (
     <Stack gap={0} className="sab-managed-queue">
+      <div className="sab-mobile-summary">
+        <Text size="xs" c="dimmed">
+          {rows.length} {rows.length === 1 ? "download" : "downloads"}
+        </Text>
+        <Text size="xs" fw={650} c="blue.4">
+          {speed(data)} total
+        </Text>
+      </div>
       {rows.map((x, i) => {
         const id = x.nzo_id,
           name = nameFor(x),
@@ -153,6 +188,7 @@ export function ManagedSabQueue({
             data-sab-managed-job={id}
             data-drop={marker?.target === id ? marker.placement : undefined}
             data-dragging={marker?.id === id || undefined}
+            data-actions-expanded={expandedJob === id}
             className="sab-managed-row"
             key={id}
           >
@@ -182,7 +218,7 @@ export function ManagedSabQueue({
               <Text className="queue-title" fw={550} size="sm">
                 <Name name={x.filename} />
               </Text>
-              <Group gap="xs">
+              <Group gap="xs" className="sab-job-status">
                 <Badge
                   variant="light"
                   color={x.status === "Paused" ? "yellow" : "teal"}
@@ -195,13 +231,37 @@ export function ManagedSabQueue({
                 </Text>
               </Group>
             </div>
+            <ActionIcon
+              className="sab-mobile-job-toggle"
+              variant="subtle"
+              color="gray"
+              aria-label={
+                (expandedJob === id ? "Hide" : "Show") + " controls for " + name
+              }
+              aria-expanded={expandedJob === id}
+              onClick={() => setExpandedJob((v) => (v === id ? null : id))}
+            >
+              {expandedJob === id ? (
+                <IconChevronUp size={18} />
+              ) : (
+                <IconDotsVertical size={18} />
+              )}
+            </ActionIcon>
             <div className="queue-progress">
-              <Group justify="space-between" mb={4} gap={4}>
+              <Group
+                justify="space-between"
+                mb={4}
+                gap={4}
+                className="sab-progress-meta"
+              >
                 <Text fw={550} size="xs">
                   {percent(x.percentage).toFixed(0)}%
                 </Text>
                 <Text c="dimmed" size="xs">
                   {x.sizeleft} left
+                </Text>
+                <Text size="xs" c="dimmed" className="sab-mobile-eta">
+                  {x.timeleft || "—"}
                 </Text>
               </Group>
               <Progress
@@ -302,9 +362,13 @@ export function ManagedSabQueue({
                   aria-label={"Cancel " + name}
                   disabled={busy}
                   onClick={() =>
-                    window.confirm(
-                      "Cancel this download? Files already downloaded will be kept.",
-                    ) && send("remove-job", id)
+                    confirmAction({
+                      title: "Cancel this download?",
+                      message: "Files already downloaded will be kept.",
+                      name,
+                      label: "Cancel download",
+                      payload: { service: "sabnzbd", action: "remove-job", id },
+                    })
                   }
                 >
                   <IconTrash size={17} />

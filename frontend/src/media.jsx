@@ -1,4 +1,17 @@
-import React, { useState, useEffect } from "react";
+import React, {
+  useState,
+  useEffect,
+  useSyncExternalStore,
+  useRef,
+} from "react";
+import {
+  searchKey,
+  getSearch,
+  subscribeSearch,
+  activeSearch,
+  searchLabel,
+  startSearch,
+} from "./search-progress.mjs";
 import { episodeDownload } from "./episode-progress.mjs";
 import {
   cachedSuggestions,
@@ -7,6 +20,8 @@ import {
   readPopular,
 } from "./discover-cache.mjs";
 import "./add-media.css";
+import { seriesStatuses } from "./series-status.mjs";
+import { TrailerButton, TrailerDialog } from "./trailer.jsx";
 import { services, fmt, bytes, api, Poster } from "./posters.jsx";
 import { ReleaseFilters } from "./releaseFilters.jsx";
 import {
@@ -33,6 +48,7 @@ import {
   Center,
   Loader,
   Switch,
+  Checkbox,
   Tabs,
   Divider,
   Box,
@@ -67,6 +83,7 @@ import {
   IconBell,
   IconFolderCheck,
   IconInbox,
+  IconTrash,
 } from "@tabler/icons-react";
 export function AddMedia({
   service,
@@ -76,6 +93,7 @@ export function AddMedia({
   library = [],
   onSuggestion,
   onBrowse,
+  onAdded,
 }) {
   const s = services[service];
   const [term, T] = useState(initial?.title || ""),
@@ -191,7 +209,7 @@ export function AddMedia({
     B(true);
     E("");
     try {
-      await api("/api/add", {
+      const created = await api("/api/add", {
         service,
         externalId: selected[service === "sonarr" ? "tvdbId" : "tmdbId"],
         rootFolderPath: folder,
@@ -200,8 +218,25 @@ export function AddMedia({
         seriesType: kind,
         minimumAvailability: availability,
       });
-      await refresh();
-      close();
+      if (
+        service === "sonarr" &&
+        onAdded &&
+        Number.isSafeInteger(created.id) &&
+        created.id > 0
+      ) {
+        // Use the authoritative ID returned by Sonarr. Do not navigate or
+        // wait for a full library reload before opening the episode detail.
+        onAdded({
+          ...selected,
+          id: created.id,
+          title: created.title || selected.title,
+          monitored: monitor,
+        });
+        void refresh();
+      } else {
+        await refresh();
+        close();
+      }
     } catch (e) {
       E(e.message);
     } finally {
@@ -418,15 +453,28 @@ export function AddMedia({
                         {m.overview || "No description available"}
                       </Text>
                     </Box>
-                    <Button
-                      size="xs"
-                      variant="light"
-                      style={{ flexShrink: 0, minWidth: 86 }}
-                      disabled={m.existing}
-                      onClick={() => S(m)}
-                    >
-                      {m.existing ? "In library" : "Select"}
-                    </Button>
+                    <Stack gap={4} className="add-result-actions">
+                      <Button
+                        size="xs"
+                        variant="light"
+                        fullWidth
+                        disabled={m.existing}
+                        onClick={() => S(m)}
+                      >
+                        {m.existing ? "In library" : "Select"}
+                      </Button>
+                      {service === "sonarr" && (
+                        <Badge
+                          fullWidth
+                          radius="md"
+                          variant="light"
+                          color={seriesStatuses[m.status]?.color || "gray"}
+                          className="add-result-status"
+                        >
+                          {seriesStatuses[m.status]?.label || "Unknown"}
+                        </Badge>
+                      )}
+                    </Stack>
                   </Group>
                 </Box>
               ))}
@@ -744,64 +792,78 @@ function ReleaseSearch({
   );
 }
 function SearchControls({ service, target, manual, all = false, refresh }) {
-  const [pending, P] = useState(false),
-    [result, R] = useState("");
-  const [error, E] = useState("");
-  async function automatic() {
-    if (pending) return;
-    P(true);
-    R("");
-    E("");
-    try {
-      await api("/api/action", {
-        service,
-        action: "auto-search",
-        kind: target.kind,
-        id: target.id,
-        season: target.season,
-      });
-      R("Automatic search queued");
-      refresh?.();
-    } catch (e) {
-      E(e.message);
-    } finally {
-      P(false);
-    }
-  }
-  const hint = error || result || "Automatic search";
-  return (
-    <Group
-      gap={6}
-      wrap="nowrap"
-      className={"search-controls" + (all ? " search-all-control" : "")}
-    >
-      <Tooltip label={hint}>
-        <ActionIcon
-          variant="light"
-          color={error ? "red" : result ? "green" : "blue"}
-          size="lg"
+  const key = searchKey(service, target);
+  const job = useSyncExternalStore(subscribeSearch, () => getSearch(key));
+  const [now, setNow] = useState(Date.now);
+  const pending = activeSearch(job);
+  useEffect(() => {
+    if (!pending) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [pending]);
+  const result = searchLabel(job, now);
+  const error = job?.phase === "failed";
+  const color = error
+    ? "red"
+    : pending
+      ? "blue"
+      : job?.phase === "expired" || job?.reports === 0
+        ? "yellow"
+        : result
+          ? "green"
+          : "blue";
+  const automatic = () => startSearch(service, target, api, refresh);
+  const hint = result || "Automatic search";
+  if (all) {
+    return (
+      <div className="series-search-toolbar">
+        <div>
+          <Text fw={650} size="sm">
+            All seasons
+          </Text>
+          <Text c="dimmed" size="xs">
+            Automatic search using your quality profile
+          </Text>
+        </div>
+        <Button
+          color={color}
           loading={pending}
-          aria-label={
-            all
-              ? "Search all episodes (automatic)"
-              : "Automatic search " + target.label
-          }
-          title={hint}
+          leftSection={<IconSearch size={17} />}
+          aria-label="Search entire series (automatic)"
           onClick={automatic}
         >
-          <IconSearch size={17} />
-        </ActionIcon>
-      </Tooltip>
-      {all ? (
-        <Text
-          size="xs"
-          fw={600}
-          onClick={automatic}
-          style={{ cursor: "pointer" }}
-        >
-          Search all
-        </Text>
-      ) : (
+          {pending ? "Searching…" : "Search entire series"}
+        </Button>
+        {(result || error) && (
+          <Text
+            size="xs"
+            c={color}
+            role="status"
+            className="series-search-result"
+          >
+            {result}
+          </Text>
+        )}
+      </div>
+    );
+  }
+  return (
+    <Stack gap={4} align="flex-end" className="search-controls">
+      <Group gap={6} wrap="nowrap">
+        <Tooltip label={hint}>
+          <ActionIcon
+            variant="light"
+            color={color}
+            size="lg"
+            loading={pending}
+            aria-label={"Automatic search " + target.label}
+            title={hint}
+            onClick={automatic}
+          >
+            <IconSearch size={17} />
+          </ActionIcon>
+        </Tooltip>
         <Tooltip label="Manual search">
           <ActionIcon
             variant="default"
@@ -813,18 +875,18 @@ function SearchControls({ service, target, manual, all = false, refresh }) {
             <IconUser size={17} />
           </ActionIcon>
         </Tooltip>
-      )}
+      </Group>
       {(result || error) && (
         <Text
           size="xs"
-          c={error ? "red" : "green"}
+          c={color}
           className="search-action-status"
           aria-live="polite"
         >
-          {error || "Queued"}
+          {result}
         </Text>
       )}
-    </Group>
+    </Stack>
   );
 }
 function EpisodeStatus({ episode, download }) {
@@ -912,12 +974,70 @@ export function Detail({
   episodeQueue = [],
   sabQueue = [],
   onActor,
+  initialSearch = false,
+  newlyAdded = false,
+  onRemoved,
 }) {
   const [d, D] = useState(null),
     [err, E] = useState(""),
-    [target, Target] = useState(null),
-    [confirmation, SetConfirmation] = useState(null);
+    [target, Target] = useState(() =>
+      initialSearch && service === "radarr"
+        ? {
+            kind: "movie",
+            id: item.id,
+            label: item.title + " · Interactive search",
+          }
+        : null,
+    ),
+    [confirmation, SetConfirmation] = useState(null),
+    [trailerOpen, setTrailerOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [deleteFiles, setDeleteFiles] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState("");
+  const removeLock = useRef(false);
   const tv = service === "sonarr";
+  const kindLabel = tv ? "series" : "movie";
+  const externalId = (d || item)[tv ? "tvdbId" : "tmdbId"];
+  const startRemove = () => {
+    setDeleteFiles(false);
+    setRemoveError("");
+    setRemoveOpen(true);
+  };
+  async function removeMedia() {
+    if (
+      removeLock.current ||
+      !Number.isSafeInteger(externalId) ||
+      externalId <= 0
+    )
+      return;
+    removeLock.current = true;
+    setRemoving(true);
+    setRemoveError("");
+    try {
+      const result = await api("/api/action", {
+        service,
+        action: "remove-media",
+        id: item.id,
+        externalId,
+        deleteFiles,
+        confirmed: true,
+      });
+      if (!result.ok) throw Error("Removal was not confirmed");
+      onRemoved?.(service, item.id);
+      close();
+      void refresh?.();
+    } catch (error) {
+      setRemoveError(
+        error.message ||
+          "Could not confirm removal. Check the library before retrying.",
+      );
+    } finally {
+      setRemoving(false);
+      removeLock.current = false;
+    }
+  }
+  const trailerId = tv ? d?.tvdbId || item.tvdbId : d?.tmdbId || item.tmdbId;
   const queueKey = tv
     ? episodeQueue
         .filter((x) => String(x.seriesId) === String(item.id))
@@ -926,25 +1046,38 @@ export function Detail({
         .join(",")
     : "";
   useEffect(() => {
-    let active = true;
-    const load = () =>
-      api("/api/" + service + "/detail/" + item.id)
-        .then((x) => {
-          if (active) {
-            D(x);
-            E("");
-          }
-        })
-        .catch((e) => {
-          if (active) E(e.message);
-        });
+    let active = true,
+      timer;
+    const began = Date.now();
+    const load = async () => {
+      let wait = 20000;
+      try {
+        const x = await api("/api/" + service + "/detail/" + item.id);
+        if (!active) return;
+        D(x);
+        E("");
+        // Sonarr can take a short moment to populate episodes after Add.
+        if (
+          newlyAdded &&
+          tv &&
+          !x.episodes?.length &&
+          Date.now() - began < 45000
+        )
+          wait = 2500;
+      } catch (e) {
+        if (!active) return;
+        E(e.message);
+        if (newlyAdded && Date.now() - began < 45000) wait = 2500;
+      } finally {
+        if (active) timer = setTimeout(load, wait);
+      }
+    };
     load();
-    const timer = setInterval(load, 20000);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [service, item.id, queueKey]);
+  }, [service, item.id, queueKey, newlyAdded, tv]);
   const seasons = [
     ...new Set((d?.episodes || []).map((e) => e.seasonNumber)),
   ].sort((a, b) => a - b);
@@ -952,12 +1085,14 @@ export function Detail({
     <Modal
       opened
       onClose={close}
-      trapFocus={!confirmation}
-      closeOnEscape={!confirmation}
-      closeOnClickOutside={!confirmation}
+      trapFocus={!confirmation && !trailerOpen && !removeOpen}
+      closeOnEscape={!confirmation && !trailerOpen && !removeOpen}
+      closeOnClickOutside={!confirmation && !trailerOpen && !removeOpen}
       size="85rem"
-      fullScreen={window.innerWidth < 600}
+      fullScreen={newlyAdded || window.innerWidth < 600}
+      returnFocus={!newlyAdded}
       title={<Title order={3}>{item.title}</Title>}
+      closeButtonProps={{ "aria-label": "Close details" }}
       classNames={{
         header: "media-detail-modal-header",
         title: "media-detail-modal-title",
@@ -1046,14 +1181,7 @@ export function Detail({
                   <span className="detail-desktop-label">Refresh metadata</span>
                   <span className="detail-mobile-label">Refresh</span>
                 </Button>
-                {tv ? (
-                  <SearchControls
-                    refresh={refresh}
-                    service={service}
-                    target={{ kind: "series", id: item.id, label: item.title }}
-                    all
-                  />
-                ) : (
+                {!tv && (
                   <SearchControls
                     refresh={refresh}
                     service={service}
@@ -1065,6 +1193,27 @@ export function Detail({
                     manual={Target}
                   />
                 )}
+                <TrailerButton
+                  id={trailerId}
+                  className="detail-trailer-trigger"
+                  onClick={() => setTrailerOpen(true)}
+                />
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  color="red"
+                  className="detail-remove-control"
+                  leftSection={<IconTrash size={15} />}
+                  disabled={
+                    busy ||
+                    !d ||
+                    !Number.isSafeInteger(externalId) ||
+                    externalId <= 0
+                  }
+                  onClick={startRemove}
+                >
+                  Remove
+                </Button>
               </Group>
               <LibraryCast
                 service={service}
@@ -1080,145 +1229,113 @@ export function Detail({
               <Loader />
             </Center>
           ) : tv ? (
-            <Accordion
-              variant="separated"
-              defaultValue={String(seasons.find((n) => n > 0) ?? seasons[0])}
-            >
-              {seasons.map((n) => {
-                let episodes = d.episodes
-                  .filter((x) => x.seasonNumber === n)
-                  .sort((a, b) => a.episodeNumber - b.episodeNumber);
-                return (
-                  <Accordion.Item key={n} value={String(n)}>
-                    <Accordion.Control>
-                      <Group>
-                        <Text fw={600}>
-                          {n === 0 ? "Specials" : "Season " + n}
-                        </Text>
-                        <Badge variant="light" color="gray">
-                          {episodes.filter((x) => x.hasFile).length}/
-                          {episodes.length}
-                        </Badge>
-                      </Group>
-                    </Accordion.Control>
-                    <Accordion.Panel>
-                      <Group justify="end" mb="xs">
-                        <Text size="xs" c="dimmed">
-                          Search season
-                        </Text>
-                        <SearchControls
-                          refresh={refresh}
-                          service={service}
-                          target={{
-                            kind: "season",
-                            id: item.id,
-                            season: n,
-                            label: item.title + " · Season " + n,
-                          }}
-                          manual={Target}
-                        />
-                      </Group>
-                      <Stack gap={0} className="mobile-episodes">
-                        {episodes.map((e) => (
-                          <Box key={e.id} className="mobile-episode-row">
-                            <Group
-                              wrap="nowrap"
-                              align="start"
-                              justify="space-between"
-                            >
-                              <Stack gap={5} flex={1} style={{ minWidth: 0 }}>
-                                <Text fw={600} size="sm">
-                                  {e.episodeNumber}. {e.title}
-                                </Text>
-                                <Group gap="xs" wrap="wrap">
-                                  <EpisodeStatus
-                                    episode={e}
-                                    download={episodeDownload(
-                                      episodeQueue,
-                                      sabQueue,
-                                      item.id,
-                                      e.id,
-                                    )}
-                                  />
-                                  <Text c="dimmed" size="xs">
-                                    {e.airDate || "—"}
-                                  </Text>
-                                </Group>
-                                <Text size="xs" c="dimmed">
-                                  {[
-                                    quality(e.file),
-                                    audioLayout(e.file) === "—"
-                                      ? "—"
-                                      : audioLayout(e.file) + " audio",
-                                    bytes(e.file?.size),
-                                  ]
-                                    .filter((x) => x !== "—")
-                                    .join(" · ") || "No file"}
-                                </Text>
-                              </Stack>
-                              <SearchControls
-                                refresh={refresh}
-                                service={service}
-                                target={{
-                                  kind: "episode",
-                                  id: e.id,
-                                  label:
-                                    item.title +
-                                    " · S" +
-                                    e.seasonNumber +
-                                    "E" +
-                                    e.episodeNumber +
-                                    " · " +
-                                    e.title,
-                                }}
-                                manual={Target}
-                              />
-                            </Group>
-                          </Box>
-                        ))}
-                      </Stack>
-                      <Table.ScrollContainer
-                        minWidth={650}
-                        className="episode-table"
-                      >
-                        <Table verticalSpacing="sm" highlightOnHover>
-                          <Table.Thead>
-                            <Table.Tr>
-                              <Table.Th>Episode</Table.Th>
-                              <Table.Th>Air date</Table.Th>
-                              <Table.Th>Status</Table.Th>
-                              <Table.Th>Quality</Table.Th>
-                              <Table.Th>Audio</Table.Th>
-                              <Table.Th>File size</Table.Th>
-                              <Table.Th className="episode-action-cell" />
-                            </Table.Tr>
-                          </Table.Thead>
-                          <Table.Tbody>
+            <Stack gap="sm">
+              <SearchControls
+                refresh={refresh}
+                service={service}
+                target={{ kind: "series", id: item.id, label: item.title }}
+                all
+              />
+              {!seasons.length ? (
+                <Paper withBorder p="md">
+                  <Group gap="xs">
+                    {newlyAdded && <Loader size="xs" />}
+                    <Text size="sm" c="dimmed">
+                      {newlyAdded
+                        ? "Waiting for Sonarr to populate the episode list…"
+                        : "No episodes listed yet."}
+                    </Text>
+                  </Group>
+                </Paper>
+              ) : (
+                <Accordion
+                  variant="separated"
+                  defaultValue={String(
+                    seasons.find((n) => n > 0) ?? seasons[0],
+                  )}
+                >
+                  {seasons.map((n) => {
+                    let episodes = d.episodes
+                      .filter((x) => x.seasonNumber === n)
+                      .sort((a, b) => a.episodeNumber - b.episodeNumber);
+                    return (
+                      <Accordion.Item key={n} value={String(n)}>
+                        <Accordion.Control>
+                          <Group>
+                            <Text fw={600}>
+                              {n === 0 ? "Specials" : "Season " + n}
+                            </Text>
+                            <Badge variant="light" color="gray">
+                              {episodes.filter((x) => x.hasFile).length}/
+                              {episodes.length}
+                            </Badge>
+                          </Group>
+                        </Accordion.Control>
+                        <Accordion.Panel>
+                          <Group
+                            justify="space-between"
+                            mb="xs"
+                            className="season-search-toolbar"
+                          >
+                            <Text size="xs" c="dimmed" fw={600}>
+                              {n === 0
+                                ? "Search specials only"
+                                : "Search season " + n + " only"}
+                            </Text>
+                            <SearchControls
+                              refresh={refresh}
+                              service={service}
+                              target={{
+                                kind: "season",
+                                id: item.id,
+                                season: n,
+                                label: item.title + " · Season " + n,
+                              }}
+                              manual={Target}
+                            />
+                          </Group>
+                          <Stack gap={0} className="mobile-episodes">
                             {episodes.map((e) => (
-                              <Table.Tr key={e.id}>
-                                <Table.Td>
-                                  {e.episodeNumber}. {e.title}
-                                </Table.Td>
-                                <Table.Td>{e.airDate || "—"}</Table.Td>
-                                <Table.Td>
-                                  <EpisodeStatus
-                                    episode={e}
-                                    download={episodeDownload(
-                                      episodeQueue,
-                                      sabQueue,
-                                      item.id,
-                                      e.id,
-                                    )}
-                                  />
-                                </Table.Td>
-                                <Table.Td>{quality(e.file)}</Table.Td>
-                                <Table.Td
-                                  title={e.file?.media?.audioCodec || undefined}
+                              <Box key={e.id} className="mobile-episode-row">
+                                <Group
+                                  wrap="nowrap"
+                                  align="start"
+                                  justify="space-between"
                                 >
-                                  {audioLayout(e.file)}
-                                </Table.Td>
-                                <Table.Td>{bytes(e.file?.size)}</Table.Td>
-                                <Table.Td className="episode-action-cell">
+                                  <Stack
+                                    gap={5}
+                                    flex={1}
+                                    style={{ minWidth: 0 }}
+                                  >
+                                    <Text fw={600} size="sm">
+                                      {e.episodeNumber}. {e.title}
+                                    </Text>
+                                    <Group gap="xs" wrap="wrap">
+                                      <EpisodeStatus
+                                        episode={e}
+                                        download={episodeDownload(
+                                          episodeQueue,
+                                          sabQueue,
+                                          item.id,
+                                          e.id,
+                                        )}
+                                      />
+                                      <Text c="dimmed" size="xs">
+                                        {e.airDate || "—"}
+                                      </Text>
+                                    </Group>
+                                    <Text size="xs" c="dimmed">
+                                      {[
+                                        quality(e.file),
+                                        audioLayout(e.file) === "—"
+                                          ? "—"
+                                          : audioLayout(e.file) + " audio",
+                                        bytes(e.file?.size),
+                                      ]
+                                        .filter((x) => x !== "—")
+                                        .join(" · ") || "No file"}
+                                    </Text>
+                                  </Stack>
                                   <SearchControls
                                     refresh={refresh}
                                     service={service}
@@ -1236,17 +1353,84 @@ export function Detail({
                                     }}
                                     manual={Target}
                                   />
-                                </Table.Td>
-                              </Table.Tr>
+                                </Group>
+                              </Box>
                             ))}
-                          </Table.Tbody>
-                        </Table>
-                      </Table.ScrollContainer>
-                    </Accordion.Panel>
-                  </Accordion.Item>
-                );
-              })}
-            </Accordion>
+                          </Stack>
+                          <Table.ScrollContainer
+                            minWidth={650}
+                            className="episode-table"
+                          >
+                            <Table verticalSpacing="sm" highlightOnHover>
+                              <Table.Thead>
+                                <Table.Tr>
+                                  <Table.Th>Episode</Table.Th>
+                                  <Table.Th>Air date</Table.Th>
+                                  <Table.Th>Status</Table.Th>
+                                  <Table.Th>Quality</Table.Th>
+                                  <Table.Th>Audio</Table.Th>
+                                  <Table.Th>File size</Table.Th>
+                                  <Table.Th className="episode-action-cell" />
+                                </Table.Tr>
+                              </Table.Thead>
+                              <Table.Tbody>
+                                {episodes.map((e) => (
+                                  <Table.Tr key={e.id}>
+                                    <Table.Td>
+                                      {e.episodeNumber}. {e.title}
+                                    </Table.Td>
+                                    <Table.Td>{e.airDate || "—"}</Table.Td>
+                                    <Table.Td>
+                                      <EpisodeStatus
+                                        episode={e}
+                                        download={episodeDownload(
+                                          episodeQueue,
+                                          sabQueue,
+                                          item.id,
+                                          e.id,
+                                        )}
+                                      />
+                                    </Table.Td>
+                                    <Table.Td>{quality(e.file)}</Table.Td>
+                                    <Table.Td
+                                      title={
+                                        e.file?.media?.audioCodec || undefined
+                                      }
+                                    >
+                                      {audioLayout(e.file)}
+                                    </Table.Td>
+                                    <Table.Td>{bytes(e.file?.size)}</Table.Td>
+                                    <Table.Td className="episode-action-cell">
+                                      <SearchControls
+                                        refresh={refresh}
+                                        service={service}
+                                        target={{
+                                          kind: "episode",
+                                          id: e.id,
+                                          label:
+                                            item.title +
+                                            " · S" +
+                                            e.seasonNumber +
+                                            "E" +
+                                            e.episodeNumber +
+                                            " · " +
+                                            e.title,
+                                        }}
+                                        manual={Target}
+                                      />
+                                    </Table.Td>
+                                  </Table.Tr>
+                                ))}
+                              </Table.Tbody>
+                            </Table>
+                          </Table.ScrollContainer>
+                        </Accordion.Panel>
+                      </Accordion.Item>
+                    );
+                  })}
+                </Accordion>
+              )}
+            </Stack>
           ) : (
             <Box>
               <Title order={4} mb="sm">
@@ -1282,6 +1466,81 @@ export function Detail({
             </Box>
           )}
         </Stack>
+      )}
+      {removeOpen && (
+        <Modal
+          opened
+          centered
+          size="sm"
+          title={
+            <Text fw={700} size="lg">
+              Remove {kindLabel}?
+            </Text>
+          }
+          onClose={() => !removing && setRemoveOpen(false)}
+          closeOnEscape={!removing}
+          closeOnClickOutside={!removing}
+          withCloseButton={!removing}
+          classNames={{ content: "media-remove-modal" }}
+        >
+          <Stack gap="md">
+            <Paper withBorder p="sm">
+              <Text fw={650}>
+                {item.title} {item.year ? "(" + item.year + ")" : ""}
+              </Text>
+              {d?.path && (
+                <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                  {d.path}
+                </Text>
+              )}
+            </Paper>
+            <Text size="sm" c="dimmed">
+              Remove this {kindLabel} from {tv ? "Sonarr" : "Radarr"}. Existing
+              files are kept unless you choose to delete them.
+            </Text>
+            <Checkbox
+              color="red"
+              label="Also delete files from disk"
+              description="Deletes files managed by this library entry."
+              checked={deleteFiles}
+              disabled={removing}
+              onChange={(e) => setDeleteFiles(e.currentTarget.checked)}
+            />
+            {deleteFiles && (
+              <Alert color="red" icon={<IconAlertCircle size={17} />}>
+                This deletes the library files, not just the catalog entry.
+                MediaCore cannot undo it.
+              </Alert>
+            )}
+            {removeError && (
+              <Alert color="red" role="alert">
+                {removeError}
+              </Alert>
+            )}
+            <Group grow gap="sm" wrap="wrap">
+              <Button
+                variant="default"
+                disabled={removing}
+                data-autofocus
+                onClick={() => setRemoveOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button color="red" loading={removing} onClick={removeMedia}>
+                {deleteFiles ? "Remove & delete" : "Remove only"}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
+      {trailerOpen && (
+        <TrailerDialog
+          kind={tv ? "tv" : "movie"}
+          source={tv ? "tvdb" : "tmdb"}
+          id={trailerId}
+          title={item.title}
+          close={() => setTrailerOpen(false)}
+        />
       )}
     </Modal>
   );

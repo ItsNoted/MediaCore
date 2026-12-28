@@ -1,0 +1,53 @@
+.discover-more-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 10px;
+}
+.discover-more-provider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 62px;
+  padding: 9px 5px;
+  border: 1px solid var(--mantine-color-dark-4);
+  border-radius: 12px;
+  background: #22252a;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+  text-align: center;
+}
+.discover-more-provider:hover,
+.discover-more-provider:focus-visible {
+  border-color: var(--mantine-color-blue-6);
+  background: var(--mantine-color-dark-5);
+}
+.discover-more-provider img {
+  width: 100%;
+  max-width: 104px;
+  height: 42px;
+  object-fit: contain;
+}
+@media (max-width: 1250px) {
+  .discover-more-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 500px) {
+  .discover-more-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .discover-more-provider {
+    min-height: 48px;
+    padding: 5px 2px;
+    border-radius: 9px;
+  }
+  .discover-more-provider img {
+    width: 100%;
+    max-width: 72px;
+    height: 30px;
+  }
+}

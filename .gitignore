@@ -22,10 +22,15 @@
 !/frontend/src/*.jsx
 !/frontend/src/*.mjs
 !/frontend/src/*.css
+!/frontend/src/provider-logos/
+!/frontend/src/provider-logos/*.png
+!/frontend/src/provider-logos/logo-credits.txt
 !/backend/
 /backend/*
 !/backend/requirements.txt
 !/backend/discover.py
+!/backend/streaming_providers.py
+!/backend/trailers.py
 !/backend/library_collections.py
 !/backend/media_statistics.py
 !/backend/notifications.py
@@ -38,6 +43,13 @@
 !/tests/
 /tests/*
 !/tests/test_movie_alerts.py
+!/tests/test_streaming_providers.py
+!/tests/test_trailers.py
+!/tests/test_discover_date_index.py
+!/tests/test_discover_status_sort.py
+!/tests/test_remove_media.py
+!/tests/test_sab_timed_pause.py
+!/tests/test_search_progress.py
 !/docs/
 /docs/*
 !/docs/INSTALL.md
@@ -47,6 +59,7 @@
 !/docs/screenshots/series-detail.png
 !/docs/screenshots/download-statistics.png
 !/docs/screenshots/discover.png
+!/docs/screenshots/*.webp
 *.env
 .env*
 *.key

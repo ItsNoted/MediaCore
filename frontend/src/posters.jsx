@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   AspectRatio,
   Center,
@@ -7,8 +7,22 @@ import {
   Box,
   Badge,
   Text,
+  Menu,
+  Modal,
+  Stack,
+  Group,
+  Button,
 } from "@mantine/core";
-import { IconDeviceTv, IconMovie } from "@tabler/icons-react";
+import {
+  IconDeviceTv,
+  IconMovie,
+  IconInfoCircle,
+  IconEye,
+  IconEyeOff,
+  IconSearch,
+  IconUser,
+} from "@tabler/icons-react";
+import "./poster-quick-actions.css";
 
 export const services = {
   sonarr: {
@@ -82,7 +96,99 @@ export function Poster({ service, item }) {
     </AspectRatio>
   );
 }
-export function MediaPoster({ service, item, onClick }) {
+export function MediaPoster({ service, item, onClick, run, busy = false }) {
+  const [opened, SetOpened] = useState(false);
+  const posterRef = useRef(null);
+  const [confirmSearch, ConfirmSearch] = useState(false);
+  const gesture = useRef(null);
+  const suppress = useRef(false);
+  const releaseTimer = useRef(null);
+  function clearGesture() {
+    clearTimeout(gesture.current?.timer);
+    gesture.current = null;
+  }
+  useEffect(
+    () => () => {
+      clearGesture();
+      clearTimeout(releaseTimer.current);
+    },
+    [],
+  );
+  function begin(event) {
+    clearGesture();
+    clearTimeout(releaseTimer.current);
+    suppress.current = false;
+    if (
+      !event.isPrimary ||
+      event.button !== 0 ||
+      !["touch", "pen"].includes(event.pointerType)
+    )
+      return;
+    const start = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      at: performance.now(),
+    };
+    gesture.current = {
+      ...start,
+      timer: setTimeout(() => {
+        if (gesture.current?.id !== start.id) return;
+        suppress.current = true;
+        SetOpened(true);
+      }, 500),
+    };
+  }
+  function move(event) {
+    const start = gesture.current;
+    if (
+      start &&
+      (event.pointerId !== start.id ||
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12)
+    )
+      clearGesture();
+  }
+  function end() {
+    clearGesture();
+    if (suppress.current) {
+      clearTimeout(releaseTimer.current);
+      releaseTimer.current = setTimeout(() => {
+        suppress.current = false;
+      }, 750);
+    }
+  }
+  function finish(event) {
+    const start = gesture.current;
+    // If a frame/timer was delayed under load, a stationary long press still counts.
+    if (start?.id === event.pointerId && performance.now() - start.at >= 500) {
+      suppress.current = true;
+      SetOpened(true);
+    }
+    end();
+  }
+  function openContext(event) {
+    event.preventDefault();
+    const touchStarted = gesture.current !== null;
+    clearGesture();
+    // A touch context event may precede the hold timer on some mobile browsers.
+    if (
+      touchStarted ||
+      event.nativeEvent.pointerType === "touch" ||
+      event.nativeEvent.sourceCapabilities?.firesTouchEvents
+    ) {
+      suppress.current = true;
+    }
+    SetOpened(true);
+  }
+  function select(event) {
+    if (suppress.current) {
+      event.preventDefault();
+      suppress.current = false;
+      return;
+    }
+    if (!opened) onClick(service, item);
+  }
+
   const tv = service === "sonarr",
     have = tv ? item.stats?.episodeFileCount : item.hasFile;
   const movieQuality =
@@ -92,38 +198,166 @@ export function MediaPoster({ service, item, onClick }) {
         ? item.fileResolution + "p"
         : item.fileQuality || "Unknown quality";
   return (
-    <UnstyledButton
-      className="media-poster"
-      onClick={() => onClick(service, item)}
-      aria-label={"View " + item.title}
-    >
-      <Box className="poster-wrap">
-        <Poster service={service} item={item} />
-        <Badge
-          color={have ? "green" : "gray"}
-          variant="filled"
-          className="poster-tag"
-          size="xs"
-          title={
-            !tv && have ? item.fileQuality || "Quality unavailable" : undefined
-          }
+    <Box className="media-poster-cell">
+      <UnstyledButton
+        ref={posterRef}
+        className="media-poster"
+        aria-haspopup="menu"
+        aria-expanded={opened}
+        aria-keyshortcuts="Shift+F10"
+        onClick={select}
+        onPointerDown={begin}
+        onPointerMove={move}
+        onPointerUp={finish}
+        onPointerCancel={end}
+        onPointerLeave={end}
+        onContextMenu={openContext}
+        onDragStart={(event) => event.preventDefault()}
+        onKeyDown={(event) => {
+          if (
+            event.key === "ContextMenu" ||
+            (event.shiftKey && event.key === "F10")
+          )
+            openContext(event);
+        }}
+        aria-label={"View " + item.title}
+      >
+        <Box className="poster-wrap">
+          <Poster service={service} item={item} />
+          <Badge
+            color={have ? "green" : "gray"}
+            variant="filled"
+            className="poster-tag"
+            size="xs"
+            title={
+              !tv && have
+                ? item.fileQuality || "Quality unavailable"
+                : undefined
+            }
+          >
+            {tv
+              ? fmt(item.stats?.episodeFileCount) +
+                "/" +
+                fmt(item.stats?.episodeCount)
+              : have
+                ? movieQuality
+                : "Missing"}
+          </Badge>
+        </Box>
+        <Text size="sm" fw={600} mt={8} truncate>
+          {item.title}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {item.year || "—"}
+          {tv && item.status ? " · " + item.status : ""}
+        </Text>
+      </UnstyledButton>
+      <Menu
+        opened={opened}
+        onChange={SetOpened}
+        position="bottom-end"
+        width={232}
+        offset={5}
+        shadow="lg"
+        withinPortal
+        clickOutsideEvents={["pointerdown"]}
+        returnFocus={false}
+      >
+        <Menu.Target>
+          <span className="poster-quick-anchor" aria-hidden="true" />
+        </Menu.Target>
+        <Menu.Dropdown
+          aria-label={"Quick actions for " + item.title}
+          className="poster-quick-menu"
+          onKeyDown={(event) => {
+            if (event.key === "Escape")
+              posterRef.current?.focus({ preventScroll: true });
+          }}
         >
-          {tv
-            ? fmt(item.stats?.episodeFileCount) +
-              "/" +
-              fmt(item.stats?.episodeCount)
-            : have
-              ? movieQuality
-              : "Missing"}
-        </Badge>
-      </Box>
-      <Text size="sm" fw={600} mt={8} truncate>
-        {item.title}
-      </Text>
-      <Text size="xs" c="dimmed">
-        {item.year || "—"}
-        {tv && item.status ? " · " + item.status : ""}
-      </Text>
-    </UnstyledButton>
+          <Menu.Label>{item.title}</Menu.Label>
+          <Menu.Item
+            leftSection={<IconInfoCircle size={17} />}
+            onClick={() => onClick(service, item)}
+          >
+            View details
+          </Menu.Item>
+          {run && (
+            <Menu.Item
+              leftSection={
+                item.monitored ? (
+                  <IconEyeOff size={17} />
+                ) : (
+                  <IconEye size={17} />
+                )
+              }
+              disabled={busy}
+              onClick={() =>
+                run({
+                  service,
+                  action: "monitor",
+                  id: item.id,
+                  monitored: !item.monitored,
+                })
+              }
+            >
+              {item.monitored ? "Unmonitor" : "Monitor"}
+            </Menu.Item>
+          )}
+          <Menu.Divider />
+          {run && (
+            <Menu.Item
+              leftSection={<IconSearch size={17} />}
+              disabled={busy}
+              onClick={() => ConfirmSearch(true)}
+            >
+              {tv ? "Search all episodes…" : "Automatic search…"}
+            </Menu.Item>
+          )}
+          <Menu.Item
+            leftSection={<IconUser size={17} />}
+            onClick={() => onClick(service, item, { manualSearch: !tv })}
+          >
+            {tv ? "Episode / season search" : "Manual search"}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {confirmSearch && (
+        <Modal
+          opened
+          onClose={() => ConfirmSearch(false)}
+          title="Start automatic search?"
+          centered
+          size="sm"
+        >
+          <Stack gap="md">
+            <Text size="sm">
+              Search for {item.title}
+              {tv ? " across all episodes" : ""}. Matching releases may be
+              downloaded automatically using your {services[service].label}{" "}
+              settings.
+            </Text>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => ConfirmSearch(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  ConfirmSearch(false);
+                  run({
+                    service,
+                    action: "auto-search",
+                    kind: tv ? "series" : "movie",
+                    id: item.id,
+                  });
+                }}
+              >
+                Start search
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
+    </Box>
   );
 }

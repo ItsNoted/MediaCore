@@ -15,6 +15,7 @@ import media_statistics
 import storage_explorer
 import library_collections
 import discover
+import trailers
 import runtime_config as config
 import onboarding
 
@@ -46,17 +47,23 @@ def checked(response):
 
 def arr(name, path, method="GET", body=None, params=None, timeout=8):
     url = config.service_url(name) + "/api/v3/" + path
-    return checked(
-        requests.request(
-            method,
-            url,
-            headers={"X-Api-Key": arr_key(name)},
-            json=body,
-            params=params,
-            timeout=timeout,
-            allow_redirects=False,
-        )
+    response = requests.request(
+        method,
+        url,
+        headers={"X-Api-Key": arr_key(name)},
+        json=body,
+        params=params,
+        timeout=timeout,
+        allow_redirects=False,
     )
+    # Both Arr DELETE controllers may return a successful empty body.
+    if (
+        method == "DELETE"
+        and 200 <= response.status_code < 300
+        and not response.content.strip()
+    ):
+        return {"ok": True}
+    return checked(response)
 
 
 def sab(mode, **params):
@@ -218,6 +225,7 @@ def sab_queue():
             q,
             "version",
             "paused",
+            "pause_int",
             "status",
             "speed",
             "kbpersec",
@@ -265,6 +273,7 @@ def sab_state():
                 q,
                 "version",
                 "paused",
+                "pause_int",
                 "status",
                 "speed",
                 "kbpersec",
@@ -792,12 +801,56 @@ def release_grab(d, token):
     )
 
 
+SEARCH_COMMANDS = {
+    "sonarr": {"SeriesSearch", "SeasonSearch", "EpisodeSearch"},
+    "radarr": {"MoviesSearch"},
+}
+
+
+def search_command_status(service, row):
+    """Return only safe command status, not raw upstream messages or payloads."""
+    if not isinstance(row, dict) or row.get("name") not in SEARCH_COMMANDS.get(
+        service, set()
+    ):
+        raise ValueError("Not a search command")
+    status = str(row.get("status", "")).lower()
+    result = str(row.get("result", "")).lower()
+    if status in ("failed", "aborted", "cancelled", "canceled") or result == "failed":
+        phase = "failed"
+    elif status == "completed":
+        phase = "completed"
+    elif status in ("started", "running"):
+        phase = "searching"
+    elif status in ("queued", "pending"):
+        phase = "queued"
+    else:
+        phase = "unknown"
+    count = None
+    if phase == "completed":
+        match = re.search(
+            r"\b(\d+) reports? (?:downloaded|grabbed)\b",
+            str(row.get("message") or ""),
+            re.I,
+        )
+        if match:
+            count = int(match.group(1))
+    ident = row.get("id")
+    if type(ident) is not int or ident <= 0:
+        raise ValueError("Invalid command ID")
+    return {"id": ident, "phase": phase, "reports": count}
+
+
 def action(d):
     service = d.get("service")
     op = d.get("action")
     if service == "sabnzbd":
         if op in ("pause", "resume"):
             return sab(op)
+        if op == "pause-30":
+            # Schedule through SAB itself; never replace an existing pause.
+            if sab("queue", limit=1)["queue"].get("paused"):
+                return {"status": False}
+            return sab("config", name="set_pause", value=30)
         if op in ("clear-failed", "clear-completed"):
             return sab("history", name="delete", value=op.split("-")[1], del_files=0)
         if op in ("retry-history", "remove-history", "remove-job"):
@@ -890,6 +943,38 @@ def action(d):
                 raise ValueError("Invalid search target")
             return arr(service, "command", method="POST", body=body)
         typ = ARR[service][2]
+        if op == "remove-media":
+            delete_files = d.get("deleteFiles")
+            external_id = d.get("externalId")
+            if (
+                type(delete_files) is not bool
+                or d.get("confirmed") is not True
+                or type(external_id) is not int
+                or external_id <= 0
+            ):
+                raise ValueError(
+                    "Removal needs an explicit file choice and confirmation"
+                )
+            row = arr(service, f"{typ}/{ident}")
+            key = "tvdbId" if service == "sonarr" else "tmdbId"
+            if row.get("id") != ident or row.get(key) != external_id:
+                raise ValueError("Title has changed; reopen it before removing")
+            exclusion = (
+                "addImportListExclusion"
+                if service == "sonarr"
+                else "addImportExclusion"
+            )
+            arr(
+                service,
+                f"{typ}/{ident}",
+                method="DELETE",
+                params={
+                    "deleteFiles": "true" if delete_files else "false",
+                    exclusion: "false",
+                },
+                timeout=60,
+            )
+            return {"ok": True}
         row = arr(service, f"{typ}/{ident}")
         if op == "monitor":
             val = d.get("monitored")
@@ -1011,7 +1096,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://static.tvmaze.com https://image.tmdb.org; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://static.tvmaze.com https://image.tmdb.org; connect-src 'self'; object-src 'none'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         )
         if cookie is not None:
             self.send_header(
@@ -1104,6 +1189,26 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(200, snapshot(), cookie=tok)
                 if path == "/api/sab-queue":
                     return self.js(200, sab_queue())
+                command = re.fullmatch(
+                    r"/api/search-command/(sonarr|radarr)/([1-9][0-9]{0,12})", path
+                )
+                if command:
+                    try:
+                        row = arr(command[1], "command/" + command[2])
+                        return self.js(200, search_command_status(command[1], row))
+                    except ValueError:
+                        return self.js(404, {"error": "Search status unavailable"})
+                    except RuntimeError as exc:
+                        if str(exc) == "Upstream service returned 404":
+                            return self.js(
+                                200,
+                                {
+                                    "id": int(command[2]),
+                                    "phase": "expired",
+                                    "reports": None,
+                                },
+                            )
+                        raise
                 if path == "/api/arr-queues":
                     return self.js(200, arr_queues())
                 if path == "/api/notifications":
@@ -1131,6 +1236,19 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 if path == "/api/discover-settings":
                     return self.js(200, discover.settings(STATE))
+                trailer = re.fullmatch(
+                    r"/api/trailers/(tv|movie)/(tmdb|tvdb|tvmaze)/([1-9][0-9]*)", path
+                )
+                if trailer:
+                    try:
+                        return self.js(
+                            200,
+                            trailers.lookup(
+                                STATE, trailer[1], trailer[2], int(trailer[3])
+                            ),
+                        )
+                    except ValueError as exc:
+                        return self.js(400, {"error": str(exc)})
                 cast = re.fullmatch(r"/api/library-cast/(tv|movie)/([1-9][0-9]*)", path)
                 if cast:
                     try:
@@ -1140,7 +1258,7 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as exc:
                         return self.js(400, {"error": str(exc)})
                 actor = re.fullmatch(
-                    r"/api/discover-actor/(tv|movie)/([1-9][0-9]*)", path
+                    r"/api/discover-actor/(tv|movie|tmdb-tv)/([1-9][0-9]*)", path
                 )
                 if actor:
                     try:
@@ -1155,12 +1273,15 @@ class Handler(BaseHTTPRequestHandler):
                                         "page", ["1"]
                                     )[0]
                                 ),
+                                parse_qs(urlsplit(self.path).query).get(
+                                    "sort", ["default"]
+                                )[0],
                             ),
                         )
                     except ValueError as exc:
                         return self.js(400, {"error": str(exc)})
                 m = re.fullmatch(
-                    r"/api/discover-preview/(tv|movie)/([1-9][0-9]*)", path
+                    r"/api/discover-preview/(tv|movie|tmdb-tv)/([1-9][0-9]*)", path
                 )
                 if m:
                     try:
@@ -1263,6 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/whats-next",
                     "/settings",
                     "/download-statistics",
+                    "/about",
                 )
             ):
                 file = DIST / "index.html"
@@ -1378,6 +1500,14 @@ class Handler(BaseHTTPRequestHandler):
                 r = action(d)
                 if isinstance(r, dict) and r.get("status") is False:
                     return self.js(422, {"error": "Service rejected the action"})
+                if (
+                    d.get("action") == "auto-search"
+                    and d.get("service") in SEARCH_COMMANDS
+                ):
+                    return self.js(
+                        200,
+                        {"ok": True, "command": search_command_status(d["service"], r)},
+                    )
                 return self.js(200, {"ok": True})
             return self.js(404, {"error": "Not found"})
         except (AssertionError, ValueError, KeyError, TypeError):

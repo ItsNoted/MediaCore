@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useMediaQuery } from "@mantine/hooks";
 import {
   Stack,
   Group,
@@ -26,6 +27,7 @@ import {
 } from "@mantine/core";
 import {
   IconPlus,
+  IconAdjustmentsHorizontal,
   IconSearch,
   IconDeviceTv,
   IconMovie,
@@ -37,7 +39,14 @@ import {
   IconChevronRight,
 } from "@tabler/icons-react";
 import "./discover.css";
-import { rememberPopular } from "./discover-cache.mjs";
+import { seriesStatuses } from "./series-status.mjs";
+import { STREAMING_PROVIDERS } from "./discover-more.jsx";
+import { TrailerButton, TrailerDialog } from "./trailer.jsx";
+import {
+  rememberPopular,
+  readBrowsePage,
+  rememberBrowsePage,
+} from "./discover-cache.mjs";
 async function call(url, body) {
   const r = await fetch(
     url,
@@ -53,12 +62,7 @@ async function call(url, body) {
   if (!r.ok) throw Error(d.error || "Request failed");
   return d;
 }
-const seriesStatuses = {
-  Running: { label: "Ongoing", color: "green" },
-  Ended: { label: "Ended", color: "gray" },
-  "To Be Determined": { label: "TBD", color: "yellow" },
-  "In Development": { label: "In development", color: "blue" },
-};
+
 function TitleCast({ cast, onActor }) {
   const [expanded, E] = useState(false);
   const visible = expanded ? cast : cast.slice(0, 12);
@@ -119,10 +123,11 @@ function TitleCast({ cast, onActor }) {
 }
 function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
   const [d, D] = useState(null),
-    [err, E] = useState("");
+    [err, E] = useState(""),
+    [trailerOpen, setTrailerOpen] = useState(false);
   useEffect(() => {
     let active = true;
-    call("/api/discover-preview/" + kind + "/" + item.id)
+    call("/api/discover-preview/" + (item.sourceKind || kind) + "/" + item.id)
       .then((x) => {
         if (active) D(x);
       })
@@ -132,13 +137,16 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
     return () => {
       active = false;
     };
-  }, [kind, item.id]);
+  }, [kind, item.id, item.sourceKind]);
   const x = { ...item, ...d };
   const status = seriesStatuses[x.status];
   return (
     <Modal
       opened
       onClose={onClose}
+      trapFocus={!trailerOpen}
+      closeOnEscape={!trailerOpen}
+      closeOnClickOutside={!trailerOpen}
       size="lg"
       centered
       radius="md"
@@ -168,13 +176,15 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
                 size="xs"
                 rightSection={<IconExternalLink size={15} />}
               >
-                {kind === "tv" ? "TVmaze" : "TMDB"}
+                {kind === "tv" && item.sourceKind !== "tmdb-tv"
+                  ? "TVmaze"
+                  : "TMDB"}
               </Button>
             )}
             <Button
               size="xs"
               leftSection={owned ? null : <IconPlus size={17} />}
-              onClick={onAction}
+              onClick={() => onAction(x)}
             >
               {owned
                 ? "View in library"
@@ -246,6 +256,12 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
                 </Group>
               )}
             </Group>
+            <Group gap={6}>
+              <TrailerButton
+                id={item.id}
+                onClick={() => setTrailerOpen(true)}
+              />
+            </Group>
             {(x.genres || []).length > 0 && (
               <Group gap={4}>
                 {x.genres.map((g) => (
@@ -274,6 +290,17 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
         </div>
         {d && <TitleCast cast={d.cast || []} onActor={onActor} />}
       </Stack>
+      {trailerOpen && (
+        <TrailerDialog
+          kind={kind}
+          source={
+            kind === "tv" && item.sourceKind !== "tmdb-tv" ? "tvmaze" : "tmdb"
+          }
+          id={item.id}
+          title={x.title}
+          close={() => setTrailerOpen(false)}
+        />
+      )}
     </Modal>
   );
 }
@@ -287,19 +314,32 @@ export function Discover({
 }) {
   const [kind, K] = useState(initialActor?.kind || initialKind?.kind || "tv"),
     [mode, M] = useState("popular"),
+    [sort, Sort] = useState("newest"),
     [network, N] = useState(""),
+    [provider, SP] = useState(initialKind?.provider || ""),
     [genre, G] = useState(""),
     [genreOptions, GO] = useState([]),
     [term, T] = useState(""),
     [search, S] = useState(""),
     [page, P] = useState(1),
-    [d, D] = useState(null),
+    [response, D] = useState(null),
     [err, E] = useState(""),
-    [onlyNew, F] = useState(false),
+    [onlyNew, F] = useState(true),
     [preview, Preview] = useState(null),
-    [actor, Actor] = useState(initialActor?.person || null);
+    [actor, Actor] = useState(initialActor?.person || null),
+    [filtersOpen, SetFiltersOpen] = useState(false);
+  const compact = useMediaQuery("(max-width: 600px)", false, {
+    getInitialValueInEffect: false,
+  });
+  const filterCount = [
+    provider,
+    network,
+    genre,
+    sort !== "newest" && sort,
+  ].filter(Boolean).length;
   useEffect(() => {
     if (initialActor) {
+      SP("");
       K(initialActor.kind);
       Actor(initialActor.person);
       P(1);
@@ -309,6 +349,7 @@ export function Discover({
   useEffect(() => {
     if (!initialKind) return;
     K(initialKind.kind);
+    SP(initialKind.provider || "");
     Actor(null);
     M("popular");
     N("");
@@ -321,24 +362,49 @@ export function Discover({
   const service = kind === "tv" ? "sonarr" : "radarr",
     key = kind === "tv" ? "tvdbId" : "tmdbId",
     lib = data?.[service]?.library || [];
+  const path = actor
+    ? "/api/discover-actor/" +
+      (actor.sourceKind || kind) +
+      "/" +
+      actor.id +
+      "?page=" +
+      page +
+      "&sort=" +
+      sort
+    : "/api/discover?" +
+      new URLSearchParams({
+        kind,
+        mode,
+        network,
+        genre,
+        provider,
+        q: search,
+        page,
+        sort,
+      });
+  const cached = readBrowsePage(path);
+  const d = response?.path === path ? response.data : cached;
   useEffect(() => {
     let active = true;
-    D(null);
+    let running = false;
     E("");
-    const path = actor
-      ? "/api/discover-actor/" + kind + "/" + actor.id + "?page=" + page
-      : "/api/discover?" +
-        new URLSearchParams({ kind, mode, network, genre, q: search, page });
-    const refresh = () =>
-      call(path)
+    const cached = readBrowsePage(path);
+    if (!actor && cached) GO(cached.genres || []);
+    const refresh = () => {
+      if (running) return;
+      running = true;
+      return call(path)
         .then((x) => {
           if (active) {
-            D(x);
+            rememberBrowsePage(path, x);
+            D({ path, data: x });
             if (!actor) GO(x.genres || []);
             if (
               !actor &&
               mode === "popular" &&
+              sort === "default" &&
               !network &&
+              !provider &&
               !genre &&
               !search &&
               page === 1
@@ -349,14 +415,32 @@ export function Discover({
         })
         .catch((e) => {
           if (active) E(e.message);
+        })
+        .finally(() => {
+          running = false;
         });
+    };
     refresh();
-    const timer = actor ? null : setInterval(refresh, 10000);
+    const timer =
+      actor && actor.sourceKind !== "tmdb-tv"
+        ? null
+        : setInterval(refresh, 10000);
     return () => {
       active = false;
       if (timer) clearInterval(timer);
     };
-  }, [kind, mode, network, genre, search, page, actor?.id]);
+  }, [
+    kind,
+    mode,
+    sort,
+    network,
+    provider,
+    genre,
+    search,
+    page,
+    actor?.id,
+    actor?.sourceKind,
+  ]);
   const find = (x) =>
     lib.find(
       (y) =>
@@ -365,32 +449,77 @@ export function Discover({
           y.title?.toLowerCase() === x.title?.toLowerCase() &&
           String(y.year) === String(x.year)),
     );
+  const kindToggle = (
+    <SegmentedControl
+      value={kind}
+      onChange={(v) => {
+        K(v);
+        Actor(null);
+        N("");
+        G("");
+        GO([]);
+        P(1);
+        T("");
+        S("");
+      }}
+      data={[
+        { label: "TV shows", value: "tv" },
+        { label: "Movies", value: "movie" },
+      ]}
+    />
+  );
+  const ageSort = (
+    <Select
+      className="discover-filter-field discover-age-sort"
+      label="Sort by"
+      aria-label="Sort by year"
+      allowDeselect={false}
+      value={sort}
+      data={[
+        { value: "newest", label: "Newest first" },
+        { value: "oldest", label: "Oldest first" },
+        {
+          value: "default",
+          label: actor
+            ? "Default order"
+            : mode === "upcoming"
+              ? "Upcoming first"
+              : "Popular",
+        },
+      ]}
+      onChange={(value) => {
+        Sort(value || "newest");
+        P(1);
+      }}
+    />
+  );
+  const hideLibraryToggle = (
+    <Button
+      variant={onlyNew ? "light" : "default"}
+      color={onlyNew ? "blue" : "gray"}
+      size="xs"
+      aria-pressed={onlyNew}
+      onClick={() => F(!onlyNew)}
+    >
+      {onlyNew ? "Hide in library" : "Show in library"}
+    </Button>
+  );
   return (
     <Stack gap="xl" className="discover">
-      <Group justify="space-between" align="end">
+      <Group justify="space-between" align="end" className="discover-heading">
         <Box>
-          <Text c="dimmed" size="xs" fw={700} tt="uppercase">
+          <Text
+            c="dimmed"
+            size="xs"
+            fw={700}
+            tt="uppercase"
+            className="discover-eyebrow"
+          >
             Explore the catalog
           </Text>
           <Title order={1}>Discover</Title>
         </Box>
-        <SegmentedControl
-          value={kind}
-          onChange={(v) => {
-            K(v);
-            Actor(null);
-            N("");
-            G("");
-            GO([]);
-            P(1);
-            T("");
-            S("");
-          }}
-          data={[
-            { label: "TV shows", value: "tv" },
-            { label: "Movies", value: "movie" },
-          ]}
-        />
+        {compact && !actor ? hideLibraryToggle : kindToggle}
       </Group>
       {actor ? (
         <Stack gap="sm">
@@ -407,14 +536,7 @@ export function Discover({
             >
               Back to Discover
             </Button>
-            <Button
-              variant={onlyNew ? "light" : "default"}
-              color={onlyNew ? "blue" : "gray"}
-              size="xs"
-              onClick={() => F(!onlyNew)}
-            >
-              {onlyNew ? "New to library" : "Hide in library"}
-            </Button>
+            {hideLibraryToggle}
           </Group>
           <Group gap="md" className="discover-actor-heading" wrap="nowrap">
             <Avatar
@@ -432,10 +554,11 @@ export function Discover({
               </Text>
             </Stack>
           </Group>
+          {ageSort}
         </Stack>
       ) : (
         <Stack gap="sm">
-          <Group justify="space-between">
+          <Group justify="space-between" className="discover-mode-row">
             <SegmentedControl
               value={mode}
               onChange={(v) => {
@@ -445,23 +568,45 @@ export function Discover({
               data={[
                 {
                   value: "popular",
-                  label: kind === "tv" || genre ? "Popular" : "Trending",
+                  label:
+                    kind === "tv" || genre || provider ? "Popular" : "Trending",
                 },
                 { value: "upcoming", label: "Upcoming" },
               ]}
             />
-            <Button
-              variant={onlyNew ? "light" : "default"}
-              color={onlyNew ? "blue" : "gray"}
-              size="xs"
-              onClick={() => F(!onlyNew)}
-            >
-              {onlyNew ? "New to library" : "Hide in library"}
-            </Button>
+            {compact ? kindToggle : hideLibraryToggle}
           </Group>
-          <Group grow align="end" className="discover-controls">
-            {kind === "tv" && (
+          <Group
+            grow
+            align="end"
+            className={
+              "discover-controls" + (filtersOpen ? " is-expanded" : "")
+            }
+          >
+            <Select
+              className="discover-filter-field"
+              searchable
+              clearable
+              label="Streaming provider (US)"
+              placeholder="All providers"
+              data={STREAMING_PROVIDERS.map(({ value, label }) => ({
+                value,
+                label,
+              }))}
+              value={provider || null}
+              onChange={(v) => {
+                SP(v || "");
+                N("");
+                G("");
+                GO([]);
+                S("");
+                T("");
+                P(1);
+              }}
+            />
+            {kind === "tv" && !provider && (
               <Select
+                className="discover-filter-field"
                 searchable
                 clearable
                 label="Network / streaming"
@@ -480,6 +625,7 @@ export function Discover({
               />
             )}
             <Select
+              className="discover-filter-field"
               searchable
               clearable
               label="Genre"
@@ -496,17 +642,31 @@ export function Discover({
                 }
               }}
             />
+            {ageSort}
             <form
+              className="discover-search-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (kind === "movie" && term.trim()) G("");
+                if (provider && term.trim()) {
+                  SP("");
+                  G("");
+                  GO([]);
+                }
                 S(term.trim());
                 P(1);
               }}
             >
               <TextInput
-                label="Find titles"
-                placeholder="Search catalog…"
+                label={compact ? undefined : "Find titles"}
+                aria-label="Find titles"
+                placeholder={
+                  provider
+                    ? compact
+                      ? "Search all titles…"
+                      : "Search all titles (clears provider)"
+                    : "Search catalog…"
+                }
                 value={term}
                 onChange={(e) => {
                   T(e.currentTarget.value);
@@ -527,7 +687,39 @@ export function Discover({
                 }
               />
             </form>
+            {compact && (
+              <Button
+                className="discover-filter-toggle"
+                variant={filtersOpen || filterCount ? "light" : "default"}
+                color={filtersOpen || filterCount ? "blue" : "gray"}
+                leftSection={<IconAdjustmentsHorizontal size={17} />}
+                aria-expanded={filtersOpen}
+                onClick={() => SetFiltersOpen((value) => !value)}
+              >
+                Filters{filterCount ? " (" + filterCount + ")" : ""}
+              </Button>
+            )}
           </Group>
+          {compact && filterCount > 0 && !filtersOpen && (
+            <Group gap={5} className="discover-active-filters">
+              {[
+                STREAMING_PROVIDERS.find((x) => x.value === provider)?.label,
+                network,
+                genreOptions.find((x) => x.value === genre)?.label,
+                sort === "oldest"
+                  ? "Oldest first"
+                  : sort === "default"
+                    ? "Default order"
+                    : null,
+              ]
+                .filter(Boolean)
+                .map((label) => (
+                  <Badge key={label} variant="light" color="blue" size="sm">
+                    {label}
+                  </Badge>
+                ))}
+            </Group>
+          )}
         </Stack>
       )}
       {err && <Alert color="red">{err}</Alert>}
@@ -536,11 +728,11 @@ export function Discover({
           <Loader />
         </Center>
       )}
-      {d && kind === "movie" && !d.configured ? (
+      {d && (kind === "movie" || provider) && !d.configured ? (
         <Alert color="blue" title="Connect TMDB">
           <Text size="sm">
-            Add your TMDB API key in Settings to browse trending and upcoming
-            movies.
+            Add your TMDB API key in Settings to browse streaming providers and
+            movie discovery.
           </Text>
           <Button mt="md" variant="light" onClick={() => go("/settings")}>
             Open settings
@@ -557,6 +749,7 @@ export function Discover({
                     : search
                       ? "Search results"
                       : [
+                          d.providerLabel,
                           network,
                           genreOptions.find((x) => x.value === genre)?.label,
                         ]
@@ -564,24 +757,34 @@ export function Discover({
                           .join(" · ") ||
                         (kind === "tv"
                           ? mode === "popular"
-                            ? "Popular on TVmaze"
+                            ? sort === "newest"
+                              ? "Newest TV shows"
+                              : sort === "oldest"
+                                ? "Oldest TV shows"
+                                : "Popular on TVmaze"
                             : "Upcoming premieres"
                           : mode === "popular"
-                            ? "Trending this week"
+                            ? sort === "newest"
+                              ? "Newest movies"
+                              : sort === "oldest"
+                                ? "Oldest movies"
+                                : "Trending this week"
                             : "Upcoming releases")}
                 </Title>
                 <Text size="xs" c="dimmed">
                   {actor
                     ? "Actor filmography"
-                    : kind === "tv"
-                      ? d.indexing
-                        ? "Building TVmaze catalog · " +
-                          Number(d.indexed || 0).toLocaleString() +
-                          " indexed"
-                        : "TVmaze · " +
-                          Number(d.indexed || 0).toLocaleString() +
-                          " indexed"
-                      : "The Movie Database (TMDB)"}
+                    : provider
+                      ? "US streaming availability · TMDB / JustWatch"
+                      : kind === "tv"
+                        ? d.indexing
+                          ? "Building TVmaze catalog · " +
+                            Number(d.indexed || 0).toLocaleString() +
+                            " indexed"
+                          : "TVmaze · " +
+                            Number(d.indexed || 0).toLocaleString() +
+                            " indexed"
+                        : "The Movie Database (TMDB)"}
                 </Text>
               </Box>
               {kind === "tv" && d.indexing && (
@@ -590,12 +793,18 @@ export function Discover({
                 </Badge>
               )}
             </Group>
+            {d.sortScope === "page" && (
+              <Text size="xs" c="dimmed">
+                Movie title search: sorted within this page.
+              </Text>
+            )}
             {d.error && <Alert color="yellow">{d.error}</Alert>}
             <div className="discover-grid">
               {d.rows
                 .filter((x) => !onlyNew || !find(x))
                 .map((x) => {
                   const item = find(x);
+                  const status = x.status || (x[key] && item?.status);
                   return (
                     <Stack key={x.id} gap={6} className="discover-tile">
                       <UnstyledButton
@@ -616,15 +825,15 @@ export function Discover({
                               <IconDeviceTv size={38} />
                             </Center>
                           )}
-                          {kind === "tv" && seriesStatuses[x.status] && (
+                          {kind === "tv" && seriesStatuses[status] && (
                             <Badge
                               className="discover-status"
                               size="xs"
-                              color={seriesStatuses[x.status].color}
+                              color={seriesStatuses[status].color}
                               variant="filled"
-                              title={x.status}
+                              title={status}
                             >
-                              {seriesStatuses[x.status].label}
+                              {seriesStatuses[status].label}
                             </Badge>
                           )}
                           {item && (
@@ -692,7 +901,7 @@ export function Discover({
                 </Text>
               </Center>
             )}
-            {d.total > (kind === "tv" ? 36 : 20) && (
+            {d.total > (provider ? 20 : kind === "tv" ? 36 : 20) && (
               <Center>
                 <Pagination
                   value={page}
@@ -701,8 +910,10 @@ export function Discover({
                     window.scrollTo({ top: 0 });
                   }}
                   total={Math.min(
-                    kind === "tv" ? 10000 : 500,
-                    Math.ceil(d.total / (kind === "tv" ? 36 : 20)),
+                    kind === "tv" && !provider ? 10000 : 500,
+                    Math.ceil(
+                      d.total / (provider ? 20 : kind === "tv" ? 36 : 20),
+                    ),
                   )}
                   siblings={1}
                   boundaries={1}
@@ -710,7 +921,7 @@ export function Discover({
               </Center>
             )}
             <Text size="xs" c="dimmed">
-              {kind === "tv" ? (
+              {kind === "tv" && !provider && actor?.sourceKind !== "tmdb-tv" ? (
                 <>
                   Metadata:{" "}
                   <a
@@ -748,15 +959,18 @@ export function Discover({
           owned={!!find(preview)}
           onClose={() => Preview(null)}
           onActor={(person) => {
-            Actor(person);
+            Actor({ ...person, sourceKind: preview.sourceKind });
+            SP("");
             P(1);
             Preview(null);
             window.scrollTo({ top: 0 });
           }}
-          onAction={() => {
-            const item = find(preview);
+          onAction={(resolved) => {
+            const item = find(resolved || preview);
             Preview(null);
-            item ? openDetail(service, item) : openAdd(service, preview);
+            item
+              ? openDetail(service, item)
+              : openAdd(service, resolved || preview);
           }}
         />
       )}

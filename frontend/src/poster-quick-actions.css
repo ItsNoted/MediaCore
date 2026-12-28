@@ -1,0 +1,41 @@
+.media-poster-cell {
+  position: relative;
+  min-width: 0;
+  align-self: start;
+}
+.poster-strip > .media-poster-cell {
+  scroll-snap-align: start;
+}
+.media-poster-cell > .media-poster {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.media-poster-cell .poster-art img {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  pointer-events: none;
+}
+.poster-quick-anchor {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+}
+.poster-quick-menu .mantine-Menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.poster-quick-menu .mantine-Menu-item {
+  min-height: 38px;
+}
+@media (pointer: coarse) {
+  .poster-quick-menu .mantine-Menu-item {
+    min-height: 44px;
+  }
+}

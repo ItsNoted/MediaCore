@@ -28,3 +28,16 @@
   outline-offset: 3px;
   border-radius: var(--mantine-radius-md);
 }
+
+/* Match the Select button width and height, without narrowing the title. */
+.add-result-actions {
+  flex-shrink: 0;
+  min-width: 86px;
+}
+.add-result-status {
+  height: 30px;
+  padding-inline: 7px;
+  text-transform: none;
+  font-size: 12px;
+  font-weight: 650;
+}

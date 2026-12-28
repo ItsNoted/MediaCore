@@ -8,9 +8,14 @@
 !frontend/src/*.jsx
 !frontend/src/*.mjs
 !frontend/src/*.css
+!frontend/src/provider-logos/
+!frontend/src/provider-logos/*.png
+!frontend/src/provider-logos/logo-credits.txt
 !backend/
 !backend/requirements.txt
 !backend/discover.py
+!backend/streaming_providers.py
+!backend/trailers.py
 !backend/library_collections.py
 !backend/media_statistics.py
 !backend/notifications.py

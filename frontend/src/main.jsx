@@ -40,6 +40,7 @@ import {
 import { useDisclosure } from "@mantine/hooks";
 import {
   IconCompass,
+  IconHome,
   IconLayoutDashboard,
   IconDeviceTv,
   IconMovie,
@@ -66,11 +67,15 @@ import {
   IconX,
   IconCalendarEvent,
   IconSettings,
+  IconInfoCircle,
 } from "@tabler/icons-react";
 import "@mantine/core/styles.css";
 import "./styles.css";
 import { MediaPoster } from "./posters.jsx";
 import { Wordmark } from "./wordmark.jsx";
+import { DiscoverMore } from "./discover-more.jsx";
+import { HeaderTools, AboutPage } from "./header-tools.jsx";
+import { clearBrowsePages } from "./discover-cache.mjs";
 import {
   ensureHistoryEntry,
   historyDepth,
@@ -390,8 +395,30 @@ function HeaderTitle({ title, children }) {
   );
 }
 function SABControls({ data, run, busy }) {
+  const timer = String(data?.pause_int || "");
+  const match = /^(\d+):(\d{2})$/.exec(timer);
+  const seconds =
+    data?.paused && match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  const [remaining, setRemaining] = useState(seconds);
+  useEffect(() => {
+    setRemaining(seconds);
+    if (seconds === null) return;
+    const started = Date.now();
+    const id = setInterval(() => {
+      setRemaining(
+        Math.max(0, seconds - Math.floor((Date.now() - started) / 1000)),
+      );
+    }, 1000);
+    return () => clearInterval(id);
+  }, [seconds, data?.queueChecked]);
+  const countdown =
+    remaining === null
+      ? ""
+      : Math.floor(remaining / 60) +
+        ":" +
+        String(remaining % 60).padStart(2, "0");
   return (
-    <Group gap="xs" wrap="nowrap">
+    <Group gap="xs" wrap="wrap" className="sab-pause-controls">
       <Button
         color="gray"
         variant="light"
@@ -402,6 +429,15 @@ function SABControls({ data, run, busy }) {
         Pause
       </Button>
       <Button
+        color="yellow"
+        variant="light"
+        leftSection={<IconClock size={16} />}
+        disabled={!data?.online || data.paused || busy}
+        onClick={() => run({ service: "sabnzbd", action: "pause-30" })}
+      >
+        Pause 30 min
+      </Button>
+      <Button
         color="teal"
         variant="light"
         leftSection={<IconPlayerPlay size={16} />}
@@ -410,6 +446,15 @@ function SABControls({ data, run, busy }) {
       >
         Resume
       </Button>
+      {data?.paused && match && (
+        <Badge
+          color="yellow"
+          variant="light"
+          aria-label="Timed pause remaining"
+        >
+          {countdown ? "Resumes in " + countdown : "Timed pause"}
+        </Badge>
+      )}
     </Group>
   );
 }
@@ -621,7 +666,7 @@ function EmptyPosterStrip({ service, data, go }) {
     </Box>
   );
 }
-function Overview({ d, go, run, busy, openDetail, openAdd }) {
+function Overview({ d, go, run, busy, openDetail, openAdd, openProvider }) {
   let sab = d?.sabnzbd;
   return (
     <Stack gap="xl" className="overview-layout">
@@ -752,6 +797,8 @@ function Overview({ d, go, run, busy, openDetail, openAdd }) {
                     service={n}
                     item={x}
                     onClick={openDetail}
+                    run={run}
+                    busy={busy}
                   />
                 ))}
             </div>
@@ -760,6 +807,7 @@ function Overview({ d, go, run, busy, openDetail, openAdd }) {
           )}
         </Box>
       ))}
+      <DiscoverMore onProvider={openProvider} />
     </Stack>
   );
 }
@@ -854,6 +902,8 @@ function Library({ name, data, run, busy, openDetail }) {
                     service={name}
                     item={x}
                     onClick={openDetail}
+                    run={run}
+                    busy={busy}
                   />
                 ))}
               </div>
@@ -888,6 +938,20 @@ function Library({ name, data, run, busy, openDetail }) {
 }
 function DownloadPage({ data, run, busy, openDetail }) {
   const [tab, T] = useState("queue");
+  const [confirmation, Confirm] = useState(null);
+  const confirmLock = React.useRef(false);
+  const ask = (request) => {
+    if (!busy) {
+      confirmLock.current = false;
+      Confirm(request);
+    }
+  };
+  const accept = () => {
+    if (!confirmation || busy || confirmLock.current) return;
+    confirmLock.current = true;
+    Confirm(null);
+    void run(confirmation.payload);
+  };
   let s = SERVICES.sabnzbd;
   return (
     <>
@@ -904,21 +968,39 @@ function DownloadPage({ data, run, busy, openDetail }) {
           Open SABnzbd
         </Button>
       </HeaderTitle>
-      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" mb="lg">
+      <div
+        className="overview-metrics sab-stat-strip"
+        aria-label="Download statistics"
+      >
         {[
-          ["Speed", sabSpeed(data)],
-          ["Queued", fmt(data?.noofslots_total ?? data?.queue?.length)],
-          ["Remaining", data?.sizeleft || "—"],
-          ["Disk free", data?.diskspace1 ? data.diskspace1 + " GB" : "—"],
-        ].map(([label, v]) => (
-          <Paper key={label} withBorder p="md" radius="md">
-            <Text c="dimmed" size="xs">
-              {label}
-            </Text>
-            <Text className="metric-number">{v}</Text>
-          </Paper>
+          ["Speed", sabSpeed(data), IconActivity, "teal"],
+          [
+            "Queued",
+            fmt(data?.noofslots_total ?? data?.queue?.length),
+            IconDownload,
+            "cyan",
+          ],
+          ["Remaining", data?.sizeleft || "—", IconClock, "yellow"],
+          [
+            "Disk free",
+            data?.diskspace1 ? data.diskspace1 + " GB" : "—",
+            IconDatabase,
+            "cyan",
+          ],
+        ].map(([label, value, Icon, accent]) => (
+          <div key={label} className={"sab-stat-cell metric-" + accent}>
+            <div className="sab-stat-copy">
+              <Text size="xs" fw={600} c="dimmed">
+                {label}
+              </Text>
+              <Text className="sab-stat-value">{value}</Text>
+            </div>
+            <span className="sab-stat-icon" aria-hidden="true">
+              <Icon size={19} stroke={1.8} />
+            </span>
+          </div>
         ))}
-      </SimpleGrid>
+      </div>
       <Group justify="space-between" wrap="wrap" mb="md">
         <Tabs value={tab} onChange={T}>
           <Tabs.List>
@@ -937,8 +1019,13 @@ function DownloadPage({ data, run, busy, openDetail }) {
               color="red"
               disabled={busy}
               onClick={() =>
-                window.confirm("Clear failed history? Files will be kept.") &&
-                run({ service: "sabnzbd", action: "clear-failed" })
+                ask({
+                  title: "Clear failed history?",
+                  message:
+                    "Remove failed entries from your SABnzbd history. Files will be kept.",
+                  label: "Clear failed",
+                  payload: { service: "sabnzbd", action: "clear-failed" },
+                })
               }
             >
               Clear failed
@@ -949,9 +1036,13 @@ function DownloadPage({ data, run, busy, openDetail }) {
               color="gray"
               disabled={busy}
               onClick={() =>
-                window.confirm(
-                  "Clear completed history? Files will be kept.",
-                ) && run({ service: "sabnzbd", action: "clear-completed" })
+                ask({
+                  title: "Clear completed history?",
+                  message:
+                    "Remove completed entries from your SABnzbd history. Files will be kept.",
+                  label: "Clear completed",
+                  payload: { service: "sabnzbd", action: "clear-completed" },
+                })
               }
             >
               Clear completed
@@ -959,7 +1050,18 @@ function DownloadPage({ data, run, busy, openDetail }) {
           </Group>
         ) : null}
       </Group>
-      <Paper withBorder p="md" radius="md">
+      <Paper
+        withBorder
+        p="md"
+        radius="md"
+        className={
+          tab === "queue"
+            ? "sab-queue-panel"
+            : tab === "recent"
+              ? "sab-recent-panel"
+              : "sab-history-panel"
+        }
+      >
         {tab === "queue" ? (
           <ManagedSabQueue
             data={data}
@@ -969,6 +1071,7 @@ function DownloadPage({ data, run, busy, openDetail }) {
             Empty={Empty}
             percent={pct}
             speed={sabSpeed}
+            confirmAction={ask}
           />
         ) : tab === "recent" ? (
           <RecentEpisodes openDetail={openDetail} />
@@ -1037,13 +1140,17 @@ function DownloadPage({ data, run, busy, openDetail }) {
                       disabled={busy}
                       aria-label={"Remove " + x.name}
                       onClick={() =>
-                        window.confirm(
-                          "Remove this history entry? Files will be kept.",
-                        ) &&
-                        run({
-                          service: "sabnzbd",
-                          action: "remove-history",
-                          id: x.nzo_id,
+                        ask({
+                          title: "Remove history entry?",
+                          message:
+                            "This removes the entry from SABnzbd history. Files will be kept.",
+                          name: x.name,
+                          label: "Remove entry",
+                          payload: {
+                            service: "sabnzbd",
+                            action: "remove-history",
+                            id: x.nzo_id,
+                          },
                         })
                       }
                     >
@@ -1056,6 +1163,50 @@ function DownloadPage({ data, run, busy, openDetail }) {
           </Stack>
         )}
       </Paper>
+      {confirmation && (
+        <Modal
+          opened
+          centered
+          size="sm"
+          onClose={() => Confirm(null)}
+          title={
+            <Text fw={700} size="lg">
+              {confirmation.title}
+            </Text>
+          }
+          closeButtonProps={{ "aria-label": "Close confirmation" }}
+          classNames={{ content: "sab-confirm-modal" }}
+        >
+          <Stack gap="md">
+            {confirmation.name && (
+              <Paper withBorder p="sm" radius="sm">
+                <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
+                  {confirmation.name}
+                </Text>
+              </Paper>
+            )}
+            <Text size="sm" c="dimmed">
+              {confirmation.message}
+            </Text>
+            <Group grow wrap="nowrap" gap="sm">
+              <Button
+                variant="default"
+                data-autofocus
+                onClick={() => Confirm(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                color={confirmation.color || "red"}
+                disabled={busy}
+                onClick={accept}
+              >
+                {confirmation.label}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
     </>
   );
 }
@@ -1072,6 +1223,75 @@ const NAV_ITEMS = {
   "/settings": { path: "/settings", name: "Settings", icon: IconSettings },
   "/logout": { path: "/logout", name: "Log out", icon: IconLogout },
 };
+function MobileBottomNav({ page, go, data }) {
+  const downloads = Number(
+    data?.sabnzbd?.noofslots_total ?? data?.sabnzbd?.queue?.length ?? 0,
+  );
+  const tabs = [
+    { path: "/sonarr", label: "TV", title: "Sonarr (TV)", Icon: IconDeviceTv },
+    {
+      path: "/radarr",
+      label: "Movies",
+      title: "Radarr (Movies)",
+      Icon: IconMovie,
+    },
+    { path: "/", label: "Home", title: "Home", Icon: IconHome },
+    {
+      path: "/sabnzbd",
+      label: "SAB",
+      title: "SABnzbd downloads",
+      Icon: IconDownload,
+    },
+    {
+      path: "/discover",
+      label: "Discover",
+      title: "Discover",
+      Icon: IconCompass,
+    },
+  ];
+  return (
+    <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      {tabs.map(({ path, label, title, Icon }) => {
+        const active =
+          page === path || (path === "/sabnzbd" && page === "/history");
+        return (
+          <a
+            key={path}
+            href={path}
+            aria-label={title}
+            aria-current={active ? "page" : undefined}
+            className="mobile-bottom-link"
+            onClick={(e) => {
+              if (
+                e.button !== 0 ||
+                e.metaKey ||
+                e.ctrlKey ||
+                e.shiftKey ||
+                e.altKey
+              )
+                return;
+              e.preventDefault();
+              go(path);
+            }}
+          >
+            <span className="mobile-bottom-icon">
+              <Icon size={20} stroke={1.8} />
+              {path === "/sabnzbd" && downloads > 0 && (
+                <span
+                  className="mobile-bottom-badge"
+                  aria-label={downloads + " downloads"}
+                >
+                  {downloads > 99 ? "99+" : downloads}
+                </span>
+              )}
+            </span>
+            <span className="mobile-bottom-label">{label}</span>
+          </a>
+        );
+      })}
+    </nav>
+  );
+}
 function SidebarLinks({ page, go, collapsed = false, data, onLogout }) {
   return (
     <Stack gap={16} className="sidebar-groups">
@@ -1327,7 +1547,8 @@ function App() {
       } catch {}
       return next;
     });
-  const openDetail = (service, item) => Show({ service, id: item.id, item });
+  const openDetail = (service, item, options = {}) =>
+    Show({ service, id: item.id, item, ...options });
   const refreshRef = React.useRef(null);
   const refreshPending = React.useRef(false);
   const generation = React.useRef(0);
@@ -1506,6 +1727,7 @@ function App() {
   };
   const logout = async () => {
     await http("/api/logout", {});
+    clearBrowsePages();
     generation.current++;
     refreshPending.current = false;
     lastStateAt.current = 0;
@@ -1590,45 +1812,8 @@ function App() {
               <Wordmark />
             </Text>
           </Group>
-          <Group gap="xs" wrap="nowrap">
-            <Tooltip label="Add TV series">
-              <ActionIcon
-                className="header-quick-add"
-                variant="light"
-                color="cyan"
-                size={40}
-                radius="md"
-                aria-label="Add TV series"
-                onClick={() => Add("sonarr")}
-                disabled={!data?.sonarr?.online}
-              >
-                <span className="quick-add-glyph">
-                  <IconDeviceTv size={23} stroke={1.65} />
-                  <span className="quick-add-plus">
-                    <IconPlus size={11} stroke={2.5} />
-                  </span>
-                </span>
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip label="Add movie">
-              <ActionIcon
-                className="header-quick-add"
-                variant="light"
-                color="yellow"
-                size={40}
-                radius="md"
-                aria-label="Add movie"
-                onClick={() => Add("radarr")}
-                disabled={!data?.radarr?.online}
-              >
-                <span className="quick-add-glyph">
-                  <IconMovie size={23} stroke={1.65} />
-                  <span className="quick-add-plus">
-                    <IconPlus size={11} stroke={2.5} />
-                  </span>
-                </span>
-              </ActionIcon>
-            </Tooltip>
+          <Group gap="xs" wrap="nowrap" className="header-tools-group">
+            <HeaderTools data={data} add={Add} />
             <Tooltip label="Settings">
               <ActionIcon
                 hiddenFrom="md"
@@ -1647,6 +1832,19 @@ function App() {
                 onClick={logout}
               >
                 <IconLogout size={20} />
+              </ActionIcon>
+            </Tooltip>
+            <Tooltip label="About MediaCore">
+              <ActionIcon
+                className="header-info-button"
+                size={34}
+                variant="subtle"
+                color="gray"
+                aria-current={page === "/about" ? "page" : undefined}
+                aria-label="About MediaCore"
+                onClick={() => go("/about")}
+              >
+                <IconInfoCircle size={23} stroke={1.8} />
               </ActionIcon>
             </Tooltip>
           </Group>
@@ -1710,7 +1908,9 @@ function App() {
             </Alert>
           )}
           <React.Suspense fallback={<PageLoading />}>
-            {!data ? (
+            {page === "/about" ? (
+              <AboutPage go={go} />
+            ) : !data ? (
               <Center py="xl">
                 <Loader />
               </Center>
@@ -1731,7 +1931,9 @@ function App() {
                 go={go}
                 initialActor={discoverActor}
                 initialKind={discoverKind}
-                openAdd={(service, item) => Add({ service, item })}
+                openAdd={(service, item) =>
+                  Add({ service, item, returnScroll: window.scrollY })
+                }
                 openDetail={openDetail}
               />
             ) : page === "/indexers" ? (
@@ -1754,12 +1956,18 @@ function App() {
                 run={run}
                 busy={busy}
                 openAdd={Add}
+                openProvider={(provider) => {
+                  DiscoverActor(null);
+                  DiscoverKind({ kind: "tv", provider });
+                  go("/discover");
+                }}
                 openDetail={openDetail}
               />
             )}
           </React.Suspense>
         </Container>
       </AppShell.Main>
+      <MobileBottomNav page={page} go={go} data={data} />
       {page !== "/sabnzbd" &&
         page !== "/history" &&
         data?.sabnzbd?.online &&
@@ -1788,6 +1996,31 @@ function App() {
             initial={typeof adding === "object" ? adding.item : null}
             close={() => Add(null)}
             refresh={refresh}
+            onAdded={(item) => {
+              // Sonarr has confirmed creation. Update membership immediately
+              // so Hide in library stays accurate even during the refresh.
+              D((old) => {
+                if (!old?.sonarr) return old;
+                const library = old.sonarr.library || [];
+                if (
+                  library.some(
+                    (row) =>
+                      row.id === item.id ||
+                      (item.tvdbId && row.tvdbId === item.tvdbId),
+                  )
+                )
+                  return old;
+                return {
+                  ...old,
+                  sonarr: { ...old.sonarr, library: [...library, item] },
+                };
+              });
+              Add(null);
+              openDetail("sonarr", item, {
+                newlyAdded: true,
+                returnScroll: adding?.returnScroll,
+              });
+            }}
             library={
               data?.[typeof adding === "string" ? adding : adding.service]
                 ?.library || []
@@ -1816,13 +2049,40 @@ function App() {
       {detail && (
         <React.Suspense fallback={<ModalLoading close={() => Show(null)} />}>
           <Detail
+            key={detail.service + detail.id}
+            initialSearch={detail.manualSearch}
+            newlyAdded={detail.newlyAdded}
+            onRemoved={(service, id) => {
+              D((old) =>
+                old?.[service]
+                  ? {
+                      ...old,
+                      [service]: {
+                        ...old[service],
+                        library: (old[service].library || []).filter(
+                          (row) => row.id !== id,
+                        ),
+                      },
+                    }
+                  : old,
+              );
+            }}
             service={detail.service}
             item={
               data?.[detail.service]?.library?.find(
                 (x) => x.id === detail.id,
               ) || detail.item
             }
-            close={() => Show(null)}
+            close={() => {
+              const scroll = detail.returnScroll;
+              Show(null);
+              if (Number.isFinite(scroll)) {
+                // Restore after the full-screen modal releases its scroll lock.
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => window.scrollTo(0, scroll)),
+                );
+              }
+            }}
             run={run}
             busy={busy}
             refresh={refresh}

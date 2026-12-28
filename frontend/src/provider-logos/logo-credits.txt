@@ -1,0 +1,43 @@
+Streaming provider logo credits
+
+These logos identify third-party streaming services only. All trademarks belong to their respective owners; no affiliation or endorsement is implied. Artwork is bundled locally, rendered as white marks on transparent canvases; original geometry is retained.
+
+netflix: https://commons.wikimedia.org/wiki/File:Netflix_2015_logo.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: 0c12d5374247e16fced565a207d010bf39f1eb55ee0394581ced67b2e6fa7b92
+
+hulu: https://commons.wikimedia.org/wiki/File:Hulu_logo_%282018%29.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: 6bf705502216ffd2ad58721bcb1b76b93d3a2a31995dfa919ef34a847d038e1f
+
+apple-tv: https://commons.wikimedia.org/wiki/File:Apple_TV_logo.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: b1cc562c1cd4423d064dfb2c6bf30c001eab1712f6d330ab46320b6a31055d74
+
+prime-video: https://commons.wikimedia.org/wiki/File:Amazon_Prime_Video_logo.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: 8aaa625b2e8a8ba5247e1035e111b73feb312df08c9ff04e2ef59240595f29a2
+
+hbo-max: https://commons.wikimedia.org/wiki/File:HBO_Max_%282025%29.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: c8728242f74e388ef3a507745875335528a4980123f2c4cae9f08d666fbda63b
+
+disney-plus: https://commons.wikimedia.org/wiki/File:Disney%2B_logo.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: ad0ea07cb6627c268dae721d9647019e6e3ce1b51c8f4ba8ec8ddf4618546140
+
+paramount-plus: https://commons.wikimedia.org/wiki/File:Paramount%2B_logo.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: cb081e7f3bcfcad3dcaf445eccd3c73a52c8b227c654e700ccc691099d43980a
+
+peacock: https://commons.wikimedia.org/wiki/File:NBCUniversal_Peacock_Logo_%282026%29.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: bf53d69c5deda4de4db1997d0616cfc43ede490f5634003bfcc5094477595f2c
+
+amc-plus: https://commons.wikimedia.org/wiki/File:AMC%2B_logo.png
+  CC BY-SA 4.0 (Ardi3005; adapted to white, cropped and scaled; this derived AMC+ image retains that license: https://creativecommons.org/licenses/by-sa/4.0/)
+  Original SHA-256: a7e7b7bb42a99101a65426ad6acb5bf2c32ee406f854474730a82054794f5f45
+
+starz: https://commons.wikimedia.org/wiki/File:Starz_2022.svg
+  Public-domain text/logo artwork per Wikimedia Commons file page; trademark rights reserved.
+  Original SHA-256: 55dde6ed701d51cfe11a4e7073359795380fd46feb13fd1c0ae507c0bbc7fb22

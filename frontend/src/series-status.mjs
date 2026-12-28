@@ -1,0 +1,15 @@
+export const seriesStatuses = {
+  Running: { label: "Ongoing", color: "green" },
+  "Returning Series": { label: "Ongoing", color: "green" },
+  continuing: { label: "Ongoing", color: "green" },
+  upcoming: { label: "Upcoming", color: "blue" },
+  ended: { label: "Ended", color: "gray" },
+  Canceled: { label: "Ended", color: "gray" },
+  cancelled: { label: "Ended", color: "gray" },
+  "In Production": { label: "In production", color: "blue" },
+  Planned: { label: "Planned", color: "blue" },
+  Pilot: { label: "Pilot", color: "blue" },
+  Ended: { label: "Ended", color: "gray" },
+  "To Be Determined": { label: "TBD", color: "yellow" },
+  "In Development": { label: "In development", color: "blue" },
+};

@@ -75,3 +75,24 @@ export function saveSearch(service, term) {
   } catch {}
   return values;
 }
+
+// Small, in-memory cache of exact browse requests (not library/owned state).
+// No persistence, no extra network calls, and cached results revalidate on view.
+const browsePages = new Map();
+const BROWSE_TTL = 5 * 60 * 1000;
+const BROWSE_LIMIT = 24;
+export function readBrowsePage(path, now = Date.now()) {
+  const entry = browsePages.get(path);
+  return entry && now - entry.at <= BROWSE_TTL ? entry.data : null;
+}
+export function rememberBrowsePage(path, data, now = Date.now()) {
+  if (!Array.isArray(data?.rows) || data.configured === false || data.error)
+    return;
+  browsePages.delete(path);
+  browsePages.set(path, { at: now, data });
+  while (browsePages.size > BROWSE_LIMIT)
+    browsePages.delete(browsePages.keys().next().value);
+}
+export function clearBrowsePages() {
+  browsePages.clear();
+}

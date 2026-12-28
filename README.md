@@ -1,32 +1,39 @@
 # MediaCore
 
-![MediaCore desktop and mobile dashboard](docs/mediacore.png)
+![MediaCore desktop dashboard](docs/screenshots/overview.webp)
+
+[**Visit the MediaCore website**](https://itsnoted.github.io/MediaCore/) · [Quick start](#quick-start)
 
 A mobile-first, self-hosted dashboard for Sonarr, Radarr, and SABnzbd. Discover media, manage your library, and monitor downloads from one modern interface.
 
 ## Features
 
-- Responsive Mantine interface and guided first-run setup.
-- TV and movie libraries, posters, cast details and actor filmographies.
-- English-language discovery by network and genre, with TVmaze and optional TMDB integration.
+- Responsive Mantine interface, compact mobile navigation, quick-add menu and guided first-run setup.
+- TV and movie libraries, posters, cast details, actor filmographies, trailer previews and poster quick actions.
+- English-language discovery by network, streaming provider, genre and year, with TVmaze and optional TMDB integration. Hide titles already in the library and open newly added series without losing your place.
 - Upcoming episode calendar with mobile week view, recently added media, release filtering, and smart collections.
-- Live download queue, progress, download statistics, and storage insights.
+- Live download queue, automatic search progress, download statistics and storage insights. Native SABnzbd 30-minute pause with a countdown.
 - Optional ntfy notifications for snatched releases, completed downloads, library imports, and available movies. Movie availability alerts are off by default, check monitored missing movies with Radarr-approved non-CAM/non-telesync releases, and never start downloads. Configure ntfy in Settings ([ntfy on GitHub](https://github.com/binwiederhier/ntfy)).
 - Local authentication and private, write-only API-key settings with connection tests.
 
 ## Screenshots
 
+### Mobile overview
+
+<img src="docs/screenshots/overview-mobile.webp" alt="MediaCore mobile overview" width="290"> <img src="docs/screenshots/about-mobile.webp" alt="MediaCore mobile About guide" width="290">
+
+
 ### Series details
 
-![Series information, cast and episode management](docs/screenshots/series-detail.png)
+![Series information, cast and episode management](docs/screenshots/series-detail.webp)
 
 ### Discover
 
-![Discover TV shows by network, genre and release status](docs/screenshots/discover.png)
+![Discover TV shows by network, genre and release status](docs/screenshots/discover.webp)
 
 ### Download statistics
 
-![Bandwidth history, download speed and import success](docs/screenshots/download-statistics.png)
+![Bandwidth history, download speed and import success](docs/screenshots/download-statistics.webp)
 
 ## Lightweight by design
 

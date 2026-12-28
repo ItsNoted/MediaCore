@@ -1,4 +1,6 @@
 import html
+from streaming_providers import discover_provider, tmdb_row
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt, json, pathlib, sqlite3, threading, time, re, os, requests, tempfile
 
 _LOCK = threading.Lock()
@@ -8,6 +10,10 @@ _TV_GENRES = {}
 _BASE = "https://api.tvmaze.com"
 _TMDB = "https://api.themoviedb.org/3"
 _ENGLISH_SQL = "json_extract(data, '$.language') = 'English'"
+_STATUS_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="tv-status")
+_STATUS_PENDING = set()
+_STATUS_TTL = 86400 * 7
+_STATUS_RETRY = 900
 
 
 def db(state):
@@ -34,6 +40,16 @@ def db(state):
                 "create index if not exists discover_english_network on shows(network) where "
                 + _ENGLISH_SQL
             )
+    # Chronological sort previously had to scan every English row and build
+    # a temporary sort tree. Match the exact date order and tie breakers.
+    if not c.execute("select 1 from meta where k='date-sort-index-v1'").fetchone():
+        for index_name, direction in (("newest", "desc"), ("oldest", "asc")):
+            c.execute(
+                f"create index if not exists discover_english_{index_name} on shows("
+                f"(premiered is null or premiered='') asc, premiered {direction}, weight desc, title asc) where "
+                + _ENGLISH_SQL
+            )
+        c.execute("insert or ignore into meta values('date-sort-index-v1','1')")
     c.commit()
     return c
 
@@ -210,16 +226,161 @@ def save(state, d):
     return settings(state)
 
 
+def _status_table(c):
+    c.execute(
+        "create table if not exists tmdb_tv_status(id integer primary key, status text, expires real)"
+    )
+    c.execute(
+        "create table if not exists title_preview(kind text,id integer,checked real,data text,primary key(kind,id))"
+    )
+
+
+def _fetch_tv_status(state, ident, pending):
+    # Exact TMDB ID; never infer a status from dates or titles.
+    status, ttl = None, _STATUS_RETRY
+    try:
+        if keypath(state).is_file():
+            x = tmdb_call(
+                keypath(state).read_text().strip(),
+                "/tv/" + str(ident),
+                {"language": "en-US"},
+            )
+            if x.get("id") == ident and x.get("original_language") == "en":
+                status = x.get("status")
+                status = status if isinstance(status, str) and status else None
+                ttl = _STATUS_TTL
+        with db(state) as c:
+            _status_table(c)
+            c.execute(
+                "insert or replace into tmdb_tv_status values(?,?,?)",
+                (ident, status, time.time() + ttl),
+            )
+    except (ValueError, requests.RequestException, OSError, sqlite3.Error):
+        # Back off failed requests without marking the title ended or ongoing.
+        try:
+            with db(state) as c:
+                _status_table(c)
+                c.execute(
+                    "insert or replace into tmdb_tv_status values(?,?,?)",
+                    (ident, None, time.time() + _STATUS_RETRY),
+                )
+        except sqlite3.Error:
+            pass
+    finally:
+        with _LOCK:
+            _STATUS_PENDING.discard(pending)
+
+
+def enrich_tv_status(state, result):
+    """Return cached status immediately; resolve missing provider metadata off the request path."""
+    ids = {
+        row["id"]
+        for row in result.get("rows", [])
+        if row.get("sourceKind") == "tmdb-tv"
+        and type(row.get("id")) is int
+        and 0 < row["id"] < 100000000
+    }
+    if not ids:
+        return result
+    now = time.time()
+    placeholders = ",".join("?" for _ in ids)
+    with db(state) as c:
+        _status_table(c)
+        statuses = {
+            ident: status
+            for ident, status in c.execute(
+                "select id,status from tmdb_tv_status where expires>? and id in ("
+                + placeholders
+                + ")",
+                [now, *ids],
+            )
+        }
+        # Reuse fresh details already fetched for previews, including their precise IDs.
+        for ident, raw in c.execute(
+            "select id,data from title_preview where kind='tmdb-tv' and checked>? and id in ("
+            + placeholders
+            + ")",
+            [now - _STATUS_TTL, *ids],
+        ):
+            detail = json.loads(raw)
+            if detail.get("original_language") == "en" and detail.get("status"):
+                statuses[ident] = detail["status"]
+    if keypath(state).is_file():
+        for ident in sorted(ids - statuses.keys()):
+            pending = (str(state), ident)
+            with _LOCK:
+                if pending in _STATUS_PENDING:
+                    continue
+                # Bound pending work; subsequent cached page refreshes pick up any remaining IDs.
+                if len(_STATUS_PENDING) >= 108:
+                    break
+                _STATUS_PENDING.add(pending)
+            _STATUS_POOL.submit(_fetch_tv_status, state, ident, pending)
+    return {
+        **result,
+        "rows": [
+            (
+                {**row, "status": statuses[row["id"]]}
+                if row.get("sourceKind") == "tmdb-tv" and statuses.get(row["id"])
+                else row
+            )
+            for row in result.get("rows", [])
+        ],
+    }
+
+
+def _sort_dated_rows(rows, sort):
+    known = [x for x in rows if x.get("date")]
+    unknown = [x for x in rows if not x.get("date")]
+    return sorted(known, key=lambda x: x["date"], reverse=sort == "newest") + unknown
+
+
 def discover(state, q):
     kind = q.get("kind", ["tv"])[0]
     mode = q.get("mode", ["popular"])[0]
     network = q.get("network", [""])[0][:160]
     term = q.get("q", [""])[0][:100]
     genre = q.get("genre", [""])[0][:100]
+    provider = q.get("provider", [""])[0][:40]
+    sort = q.get("sort", ["default"])[0]
+    if sort not in ("default", "newest", "oldest"):
+        raise ValueError("Invalid discovery sort")
     try:
         page = max(1, min(10000, int(q.get("page", ["1"])[0])))
     except ValueError:
         raise ValueError("Invalid page")
+    if provider:
+        if term or network:
+            raise ValueError("Choose provider browsing or title/network search")
+        if not keypath(state).is_file():
+            return {"rows": [], "configured": False, "total": 0}
+        key = keypath(state).read_text().strip()
+        cache = (str(state), "provider", provider, kind, mode, genre, page, sort)
+        with _LOCK:
+            cached = _MOVIES.get(cache)
+        if cached and time.time() - cached[0] < 3600:
+            return enrich_tv_status(state, cached[1])
+        result = discover_provider(
+            key, tmdb_call, kind, provider, mode, genre, page, sort
+        )
+        genre_cache = (str(state), "provider-genres", kind)
+        with _LOCK:
+            g = _MOVIES.get(genre_cache)
+        if not g or time.time() - g[0] > 86400:
+            genres = [
+                {"value": str(x["id"]), "label": x["name"]}
+                for x in tmdb_call(
+                    key, "/genre/" + kind + "/list", {"language": "en-US"}
+                ).get("genres", [])
+            ]
+            with _LOCK:
+                _MOVIES[genre_cache] = (time.time(), genres)
+        else:
+            genres = g[1]
+        result["genres"] = genres
+        with _LOCK:
+            _MOVIES[cache] = (time.time(), result)
+        return enrich_tv_status(state, result)
     if kind == "movie":
         page = min(page, 500)
         if not keypath(state).is_file():
@@ -246,7 +407,7 @@ def discover(state, q):
             movie_genres = g[1]
         if genre and genre not in {x["value"] for x in movie_genres}:
             raise ValueError("Unknown movie genre")
-        cache = (str(state), mode, page, term, genre)
+        cache = (str(state), mode, page, term, genre, sort)
         with _LOCK:
             r = _MOVIES.get(cache)
         if r and time.time() - r[0] < 3600:
@@ -257,15 +418,16 @@ def discover(state, q):
             else "/movie/upcoming" if mode == "upcoming" else "/trending/movie/week"
         )
         params = {"page": page, "query": term} if term else {"page": page}
-        if genre:
+        if genre or (sort != "default" and not term):
             path = "/discover/movie"
             params = {
                 "page": page,
-                "with_genres": genre,
                 "include_adult": "false",
                 "sort_by": "popularity.desc",
                 "with_original_language": "en",
             }
+            if genre:
+                params["with_genres"] = genre
             if mode == "upcoming":
                 today = dt.date.today()
                 params.update(
@@ -277,6 +439,12 @@ def discover(state, q):
                         "sort_by": "primary_release_date.asc",
                     }
                 )
+        if sort != "default" and not term:
+            params["sort_by"] = "primary_release_date." + (
+                "desc" if sort == "newest" else "asc"
+            )
+            if mode != "upcoming":
+                params["primary_release_date.lte"] = dt.date.today().isoformat()
         data = tmdb_call(key, path, params)
         result = {
             "configured": True,
@@ -301,6 +469,11 @@ def discover(state, q):
             ],
             "total": min(500, int(data.get("total_pages", 1))) * 20,
         }
+        if term and sort != "default":
+            # TMDB search has no server-side chronological sorting. Retain search relevance
+            # and pagination, and sort only the results on the returned page explicitly.
+            result["rows"] = _sort_dated_rows(result["rows"], sort)
+            result["sortScope"] = "page"
         with _LOCK:
             _MOVIES[cache] = (time.time(), result)
         return result
@@ -330,6 +503,12 @@ def discover(state, q):
             if mode == "upcoming"
             else "weight desc, title asc"
         )
+        if sort != "default":
+            order = (
+                "(premiered is null or premiered='') asc, premiered "
+                + ("desc" if sort == "newest" else "asc")
+                + ", weight desc, title asc"
+            )
         total = c.execute("select count(*) from shows" + clause, args).fetchone()[0]
         rows = c.execute(
             "select data from shows"
@@ -380,12 +559,12 @@ def discover(state, q):
 
 def preview(state, kind, ident, *, allow_library_language=False):
     if (
-        kind not in ("tv", "movie")
+        kind not in ("tv", "movie", "tmdb-tv")
         or type(ident) is not int
         or not 0 < ident < 100000000
     ):
         raise ValueError("Invalid title")
-    if kind == "movie" and not keypath(state).is_file():
+    if kind != "tv" and not keypath(state).is_file():
         raise ValueError("Connect TMDB to see movie details")
     with db(state) as c:
         c.execute(
@@ -448,26 +627,41 @@ def preview(state, kind, ident, *, allow_library_language=False):
         else:
             x = tmdb_call(
                 keypath(state).read_text().strip(),
-                "/movie/" + str(ident),
-                {"language": "en-US", "append_to_response": "credits"},
+                ("/tv/" if kind == "tmdb-tv" else "/movie/") + str(ident),
+                {"language": "en-US", "append_to_response": "credits,external_ids"},
             )
             result = dict(
                 id=ident,
-                title=x.get("title"),
+                title=x.get("name" if kind == "tmdb-tv" else "title"),
+                tvdbId=(
+                    (x.get("external_ids") or {}).get("tvdb_id")
+                    if kind == "tmdb-tv"
+                    else None
+                ),
                 original_language=x.get("original_language"),
-                year=(x.get("release_date") or "")[:4],
-                date=x.get("release_date"),
+                year=(
+                    x.get("first_air_date" if kind == "tmdb-tv" else "release_date")
+                    or ""
+                )[:4],
+                date=x.get("first_air_date" if kind == "tmdb-tv" else "release_date"),
                 genres=[g["name"] for g in x.get("genres", [])],
                 summary=clean(x.get("overview")),
                 rating=x.get("vote_average") if x.get("vote_count") else None,
-                runtime=x.get("runtime"),
+                runtime=(
+                    (x.get("episode_run_time") or [None])[0]
+                    if kind == "tmdb-tv"
+                    else x.get("runtime")
+                ),
                 status=x.get("status"),
                 poster=(
                     "https://image.tmdb.org/t/p/w342" + x["poster_path"]
                     if x.get("poster_path")
                     else None
                 ),
-                url="https://www.themoviedb.org/movie/" + str(ident),
+                url="https://www.themoviedb.org/"
+                + ("tv" if kind == "tmdb-tv" else "movie")
+                + "/"
+                + str(ident),
             )
             result["cast"] = [
                 dict(
@@ -551,17 +745,17 @@ def library_cast(state, kind, external_id):
         return {"cast": []}
 
 
-def actor_credits(state, kind, ident, page=1):
+def actor_credits(state, kind, ident, page=1, sort="default"):
     """Provider person IDs are authoritative. Fetch filmography once, filter English and cache."""
     if (
-        kind not in ("tv", "movie")
+        kind not in ("tv", "movie", "tmdb-tv")
         or type(ident) is not int
         or not 0 < ident < 100000000
         or type(page) is not int
         or page < 1
     ):
         raise ValueError("Invalid actor or page")
-    if kind == "movie" and not keypath(state).is_file():
+    if kind != "tv" and not keypath(state).is_file():
         raise ValueError("Connect TMDB to see filmographies")
     with db(state) as c:
         c.execute(
@@ -574,7 +768,16 @@ def actor_credits(state, kind, ident, page=1):
     rows = json.loads(cached[1]) if cached else None
     if rows is None or time.time() - cached[0] > 86400 * 7:
         try:
-            if kind == "movie":
+            if kind == "tmdb-tv":
+                response = tmdb_call(
+                    keypath(state).read_text().strip(),
+                    "/person/" + str(ident) + "/tv_credits",
+                    {"language": "en-US"},
+                )
+                found = [
+                    row for x in response.get("cast", []) if (row := tmdb_row(x, "tv"))
+                ]
+            elif kind == "movie":
                 response = tmdb_call(
                     keypath(state).read_text().strip(),
                     "/person/" + str(ident) + "/movie_credits",
@@ -636,13 +839,20 @@ def actor_credits(state, kind, ident, page=1):
         for x in rows
         if (
             x.get("original_language") == "en"
-            if kind == "movie"
+            if kind in ("movie", "tmdb-tv")
             else x.get("language") == "English"
         )
     ]
+    if sort not in ("default", "newest", "oldest"):
+        raise ValueError("Invalid discovery sort")
+    if sort != "default":
+        rows = _sort_dated_rows(rows, sort)
     size = 20 if kind == "movie" else 36
-    return {
-        "configured": True,
-        "rows": rows[(page - 1) * size : page * size],
-        "total": len(rows),
-    }
+    return enrich_tv_status(
+        state,
+        {
+            "configured": True,
+            "rows": rows[(page - 1) * size : page * size],
+            "total": len(rows),
+        },
+    )

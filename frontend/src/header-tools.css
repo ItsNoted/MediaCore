@@ -1,0 +1,115 @@
+.header-tools-group {
+  flex-shrink: 0;
+}
+.header-add-menu.mantine-ActionIcon-root {
+  background: linear-gradient(90deg, #171f2a, #203750);
+  border: 1px solid #3b526c;
+  color: #c7dfff;
+  box-shadow:
+    inset 0 1px 0 #ffffff24,
+    0 2px 8px #0d3c8a50;
+  transition:
+    filter 150ms,
+    transform 150ms;
+  flex-shrink: 0;
+}
+.header-add-menu.mantine-ActionIcon-root:hover {
+  filter: brightness(1.15);
+}
+.header-add-menu.mantine-ActionIcon-root:active {
+  transform: scale(0.96);
+}
+.header-add-menu.mantine-ActionIcon-root:focus-visible,
+.header-info-button.mantine-ActionIcon-root:focus-visible,
+.media-guide-row:focus-visible {
+  outline: 2px solid #73b8ff;
+  outline-offset: 2px;
+}
+.header-add-dropdown {
+  border: 1px solid #394451;
+  background: #202936;
+  border-radius: 8px;
+}
+.header-add-dropdown .mantine-Menu-item {
+  min-height: 42px;
+  font-weight: 550;
+}
+.media-about-page {
+  max-width: 1050px;
+  margin-inline: auto;
+  padding-block: 8px 30px;
+}
+.media-about-heading {
+  max-width: 780px;
+}
+.media-about-heading h1 {
+  font-size: clamp(27px, 4vw, 42px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.media-about-services > div + div {
+  padding-left: 12px;
+  border-left: 1px solid #394858;
+}
+.media-guide-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px 34px;
+}
+.media-guide-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8da5bd;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  margin: 0 0 4px 2px;
+}
+.media-guide-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 17px;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 13px 4px;
+  border-bottom: 1px solid #2a3442;
+  text-align: left;
+}
+.media-guide-row:last-child {
+  border-bottom: 0;
+}
+.media-guide-row:hover {
+  background: #253142;
+  border-radius: 5px;
+}
+.media-guide-copy {
+  min-width: 0;
+}
+.media-guide-chevron {
+  color: #819ab5;
+}
+@media (max-width: 767px) {
+  .header-tools-group {
+    gap: 4px;
+  }
+  .header-add-menu.mantine-ActionIcon-root {
+    --ai-size: 32px;
+  }
+  .header-info-button.mantine-ActionIcon-root {
+    --ai-size: 32px;
+  }
+  .media-guide-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 21px;
+  }
+  .media-about-page {
+    gap: 18px;
+  }
+}
+@media (max-width: 350px) {
+  .header-tools-group {
+    gap: 2px;
+  }
+  .header-info-button.mantine-ActionIcon-root {
+    --ai-size: 29px;
+  }
+}
