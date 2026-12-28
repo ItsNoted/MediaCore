@@ -8,7 +8,7 @@ A mobile-first, self-hosted dashboard for Sonarr, Radarr, and SABnzbd. Discover 
 
 ## Features
 
-- Responsive Mantine interface, compact mobile navigation, quick-add menu and guided first-run setup.
+- Responsive [Mantine](https://mantine.dev/) interface, compact mobile navigation, quick-add menu and guided first-run setup.
 - TV and movie libraries, posters, cast details, actor filmographies, trailer previews and poster quick actions.
 - English-language discovery by network, streaming provider, genre and year, with TVmaze and optional TMDB integration. Hide titles already in the library and open newly added series without losing your place.
 - Upcoming episode calendar with mobile week view, recently added media, release filtering, and smart collections.
