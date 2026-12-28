@@ -1,6 +1,6 @@
 # MediaCore
 
-![MediaCore desktop dashboard](docs/screenshots/overview.webp)
+![MediaCore desktop and mobile dashboard](https://raw.githubusercontent.com/ItsNoted/MediaCore/e950a0e4c4482a2e31905b5ec9a4d1e4f35edc4b/screenshots/readme-hero.webp)
 
 [**Visit the MediaCore website**](https://itsnoted.github.io/MediaCore/) · [Quick start](#quick-start)
 
