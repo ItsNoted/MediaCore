@@ -1,7 +1,7 @@
 # Security status
 
-**Checked:** 2026-12-28 (Eastern)
+**Checked:** 2026-12-29 (Eastern)
 
-**Revision reviewed:** `main@4ee6a75529a4963cfa4007ae3592e548b2b75baa`
+**Revision reviewed:** `main@6f94ca64f0c87aefbfdd7c41cf44c7228fc13e39`
 
-Gitleaks, Semgrep and fresh Trivy source/published-runtime scans ran; no leaked secrets or new exploitable issues confirmed. Source dependency scan clean; known upstream Debian runtime vulnerabilities remain. Local development overlays not covered; no deployment.
+Gitleaks, Semgrep and fresh Trivy source/published-runtime scans completed; no leaked secrets or new exploitable application findings confirmed. Known upstream Debian runtime vulnerabilities remain; published code matches the reviewed application (documentation-only difference). No deployment.
