@@ -1185,6 +1185,7 @@ export function Detail({
       classNames={{
         header: "media-detail-modal-header",
         title: "media-detail-modal-title",
+        content: tv ? undefined : "movie-detail-modal",
       }}
       centered
     >
@@ -1199,7 +1200,7 @@ export function Detail({
         />
       ) : (
         <Stack>
-          <Group align="start" wrap="nowrap" gap="lg" className="detail-hero">
+          <Group align="start" wrap="nowrap" gap="lg" className={"detail-hero" + (tv ? "" : " movie-detail-hero")}>
             <Box
               w={{ base: 100, sm: 160 }}
               style={{ flexShrink: 0 }}
@@ -1250,9 +1251,7 @@ export function Detail({
               <Text size="sm" c="dimmed" className="detail-description">
                 {d?.overview || item.overview}
               </Text>
-              <Text size="xs" c="dimmed" className="detail-path">
-                {d?.path}
-              </Text>
+              {tv && <Text size="xs" c="dimmed" className="detail-path">{d?.path}</Text>}
               <Group
                 gap="sm"
                 className={"detail-actions " + (tv ? "tv" : "movie")}
@@ -1301,8 +1300,8 @@ export function Detail({
                 />
                 <Button
                   size="xs"
-                  variant="subtle"
-                  color="red"
+                  variant="filled"
+                  color="orange"
                   className="detail-remove-control"
                   leftSection={<IconTrash size={15} />}
                   disabled={
@@ -1535,38 +1534,31 @@ export function Detail({
               )}
             </Stack>
           ) : (
-            <Box>
-              <Title order={4} mb="sm">
-                Movie file
-              </Title>
+            <Stack gap="sm" className="movie-file-section">
+              <Group justify="space-between" align="center">
+                <Title order={4}>Movie file</Title>
+                {!!d.files?.length && <Text size="xs" c="dimmed">{d.files.length} {d.files.length === 1 ? "file" : "files"}</Text>}
+              </Group>
               {!d.files?.length ? (
-                <Text c="dimmed">No movie file available.</Text>
-              ) : (
-                d.files.map((f) => (
-                  <Paper key={f.id} bg="dark.6" p="md" radius="md">
-                    <Text fw={600} style={{ overflowWrap: "anywhere" }}>
-                      {f.relativePath}
-                    </Text>
-                    <Group mt="sm">
-                      <Badge variant="light">{quality(f)}</Badge>
-                      <Text size="sm">{bytes(f.size)}</Text>
-                      <Text c="dimmed" size="sm">
-                        {[
-                          f.media?.resolution,
-                          f.media?.videoCodec,
-                          f.media?.audioCodec,
-                          audioLayout(f) === "—"
-                            ? null
-                            : audioLayout(f) + " audio",
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
+                <Paper withBorder p="sm" radius="md"><Text size="sm" c="dimmed">No movie file available.</Text></Paper>
+              ) : d.files.map((f) => (
+                <Paper key={f.id} withBorder p="sm" radius="md" className="movie-file-card">
+                  <Group justify="space-between" wrap="nowrap" gap="sm">
+                    <Group gap="xs" wrap="nowrap" className="movie-file-quality">
+                      <ThemeIcon variant="light" color="blue" radius="md" size={32}><IconMovie size={18} /></ThemeIcon>
+                      <Badge variant="light" color="blue">{quality(f)}</Badge>
                     </Group>
-                  </Paper>
-                ))
-              )}
-            </Box>
+                    <Text fw={650} size="sm" style={{whiteSpace:"nowrap"}}>{bytes(f.size)}</Text>
+                  </Group>
+                  <Group gap={6} wrap="wrap" className="movie-file-specs">
+                    {[f.media?.resolution, f.media?.videoCodec?.toUpperCase(), f.media?.audioCodec, audioLayout(f) === "—" ? null : audioLayout(f) + " audio"].filter(Boolean).map((value, index) => <Badge key={index} color="gray" variant="outline" radius="sm" size="sm">{value}</Badge>)}
+                  </Group>
+                  <Divider my="xs" />
+                  <Text size="xs" c="dimmed" className="movie-file-name">{f.relativePath}</Text>
+                </Paper>
+              ))}
+              {d.path && <Text size="xs" c="dimmed" className="movie-file-path">{d.path}</Text>}
+            </Stack>
           )}
         </Stack>
       )}

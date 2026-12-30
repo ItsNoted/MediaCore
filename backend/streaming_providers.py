@@ -69,13 +69,24 @@ def discover_provider(key, call, kind, provider, mode, genre, page, sort="defaul
                 "sort_by": field + ".asc",
             }
         )
+    if sort == "recent_popular" and kind == "tv" and mode == "popular":
+        today = dt.date.today()
+        params.update({
+            "first_air_date.gte": (today - dt.timedelta(days=730)).isoformat(),
+            "first_air_date.lte": today.isoformat(),
+            "sort_by": "popularity.desc",
+        })
     if sort in ("newest", "oldest"):
         field = "first_air_date" if kind == "tv" else "primary_release_date"
         params["sort_by"] = field + (".desc" if sort == "newest" else ".asc")
         if mode != "upcoming":
             params[field + ".lte"] = dt.date.today().isoformat()
     data = call(key, "/discover/" + kind, params)
-    rows = [row for x in data.get("results", []) if (row := tmdb_row(x, kind))]
+    rows = [
+        row for x in data.get("results", [])
+        if (row := tmdb_row(x, kind))
+        and (sort != "recent_popular" or row["poster"])
+    ]
     return {
         "configured": True,
         "provider": provider,

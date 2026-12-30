@@ -40,6 +40,7 @@ import {
   IconChevronRight,
 } from "@tabler/icons-react";
 import "./discover.css";
+import { findOwnedTitle } from "./discover-ownership.mjs";
 import { seriesStatuses } from "./series-status.mjs";
 import { STREAMING_PROVIDERS } from "./discover-more.jsx";
 import { TrailerButton, TrailerDialog } from "./trailer.jsx";
@@ -122,7 +123,7 @@ function TitleCast({ cast, onActor }) {
     </Stack>
   );
 }
-function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
+function TitlePreview({ kind, item, find, onClose, onAction, onActor }) {
   const [d, D] = useState(null),
     [err, E] = useState(""),
     [trailerOpen, setTrailerOpen] = useState(false);
@@ -140,6 +141,7 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
     };
   }, [kind, item.id, item.sourceKind]);
   const x = { ...item, ...d };
+  const owned = !!find(x);
   const status = seriesStatuses[x.status];
   return (
     <Modal
@@ -323,7 +325,7 @@ export function Discover({
 }) {
   const [kind, K] = useState(initialActor?.kind || initialKind?.kind || "tv"),
     [mode, M] = useState("popular"),
-    [sort, Sort] = useState("newest"),
+    [sort, Sort] = useState(initialActor || initialKind?.kind === "movie" ? "newest" : "recent_popular"),
     [network, N] = useState(""),
     [provider, SP] = useState(initialKind?.provider || ""),
     [genre, G] = useState(""),
@@ -340,16 +342,15 @@ export function Discover({
   const compact = useMediaQuery("(max-width: 600px)", false, {
     getInitialValueInEffect: false,
   });
-  const filterCount = [
-    provider,
-    network,
-    genre,
-    sort !== "newest" && sort,
-  ].filter(Boolean).length;
+  const recentPopularAvailable = kind === "tv" && mode === "popular" && !actor && !search;
+  const defaultSort = recentPopularAvailable ? "recent_popular" : kind === "movie" || actor || search ? "newest" : "default";
+  const effectiveSort = sort === "recent_popular" && !recentPopularAvailable ? defaultSort : sort;
+  const filterCount = [provider, network, genre, effectiveSort !== defaultSort && effectiveSort].filter(Boolean).length;
   useEffect(() => {
     if (initialActor) {
       SP("");
       K(initialActor.kind);
+      Sort("newest");
       Actor(initialActor.person);
       P(1);
       Preview(null);
@@ -361,6 +362,7 @@ export function Discover({
     SP(initialKind.provider || "");
     Actor(null);
     M("popular");
+    Sort(initialKind.kind === "tv" ? "recent_popular" : "newest");
     N("");
     G("");
     T("");
@@ -369,7 +371,6 @@ export function Discover({
     Preview(null);
   }, [initialKind]);
   const service = kind === "tv" ? "sonarr" : "radarr",
-    key = kind === "tv" ? "tvdbId" : "tmdbId",
     lib = data?.[service]?.library || [];
   const path = actor
     ? "/api/discover-actor/" +
@@ -379,7 +380,7 @@ export function Discover({
       "?page=" +
       page +
       "&sort=" +
-      sort
+      effectiveSort
     : "/api/discover?" +
       new URLSearchParams({
         kind,
@@ -389,7 +390,7 @@ export function Discover({
         provider,
         q: search,
         page,
-        sort,
+        sort: effectiveSort,
       });
   const cached = readBrowsePage(path);
   const d = response?.path === path ? response.data : cached;
@@ -411,7 +412,7 @@ export function Discover({
             if (
               !actor &&
               mode === "popular" &&
-              sort === "default" &&
+              effectiveSort === "default" &&
               !network &&
               !provider &&
               !genre &&
@@ -441,7 +442,7 @@ export function Discover({
   }, [
     kind,
     mode,
-    sort,
+    effectiveSort,
     network,
     provider,
     genre,
@@ -450,19 +451,13 @@ export function Discover({
     actor?.id,
     actor?.sourceKind,
   ]);
-  const find = (x) =>
-    lib.find(
-      (y) =>
-        (x[key] && y[key] === x[key]) ||
-        (!x[key] &&
-          y.title?.toLowerCase() === x.title?.toLowerCase() &&
-          String(y.year) === String(x.year)),
-    );
+  const find = (x) => findOwnedTitle(lib, kind, x);
   const kindToggle = (
     <SegmentedControl
       value={kind}
       onChange={(v) => {
         K(v);
+        Sort(v === "tv" && mode === "popular" ? "recent_popular" : v === "movie" ? "newest" : "default");
         Actor(null);
         N("");
         G("");
@@ -483,6 +478,7 @@ export function Discover({
       value={mode}
       onChange={(v) => {
         M(v);
+        Sort(v === "popular" && kind === "tv" ? "recent_popular" : v === "upcoming" ? "default" : "newest");
         P(1);
       }}
       data={[
@@ -500,8 +496,9 @@ export function Discover({
       label="Sort by"
       aria-label="Sort by year"
       allowDeselect={false}
-      value={sort}
+      value={effectiveSort}
       data={[
+        ...(recentPopularAvailable ? [{ value: "recent_popular", label: "Recent & popular" }] : []),
         { value: "newest", label: "Newest first" },
         { value: "oldest", label: "Oldest first" },
         {
@@ -510,11 +507,11 @@ export function Discover({
             ? "Default order"
             : mode === "upcoming"
               ? "Upcoming first"
-              : "Popular",
+              : "Popular (all time)",
         },
       ]}
       onChange={(value) => {
-        Sort(value || "newest");
+        Sort(value || defaultSort);
         P(1);
       }}
     />
@@ -730,11 +727,13 @@ export function Discover({
                 STREAMING_PROVIDERS.find((x) => x.value === provider)?.label,
                 network,
                 genreOptions.find((x) => x.value === genre)?.label,
-                sort === "oldest"
-                  ? "Oldest first"
-                  : sort === "default"
-                    ? "Default order"
-                    : null,
+                effectiveSort !== defaultSort
+                  ? effectiveSort === "oldest"
+                    ? "Oldest first"
+                    : effectiveSort === "newest"
+                      ? "Newest first"
+                      : "Popular (all time)"
+                  : null,
               ]
                 .filter(Boolean)
                 .map((label) => (
@@ -781,11 +780,13 @@ export function Discover({
                           .join(" · ") ||
                         (kind === "tv"
                           ? mode === "popular"
-                            ? sort === "newest"
-                              ? "Newest TV shows"
-                              : sort === "oldest"
-                                ? "Oldest TV shows"
-                                : "Popular on TVmaze"
+                            ? effectiveSort === "recent_popular"
+                              ? "Recent & popular TV shows"
+                              : effectiveSort === "newest"
+                                ? "Newest TV shows"
+                                : effectiveSort === "oldest"
+                                  ? "Oldest TV shows"
+                                  : "Popular on TVmaze"
                             : "Upcoming premieres"
                           : mode === "popular"
                             ? sort === "newest"
@@ -828,7 +829,7 @@ export function Discover({
                 .filter((x) => !onlyNew || !find(x))
                 .map((x) => {
                   const item = find(x);
-                  const status = x.status || (x[key] && item?.status);
+                  const status = x.status || item?.status;
                   return (
                     <Stack key={x.id} gap={6} className="discover-tile">
                       <UnstyledButton
@@ -887,15 +888,13 @@ export function Discover({
                           fullWidth
                           size="xs"
                           variant="light"
-                          color={item ? "gray" : "blue"}
+                          color={item ? "green" : "blue"}
+                          className={item ? "discover-added-button" : undefined}
+                          disabled={!!item}
                           leftSection={item ? null : <IconPlus size={15} />}
-                          onClick={() =>
-                            item
-                              ? openDetail(service, item)
-                              : openAdd(service, x)
-                          }
+                          onClick={() => { if (!item) openAdd(service, x); }}
                         >
-                          {item ? "View" : "Add"}
+                          {item ? "Added" : "Add"}
                         </Button>
                         {x.url && (
                           <Button
@@ -980,7 +979,7 @@ export function Discover({
           key={kind + preview.id}
           kind={kind}
           item={preview}
-          owned={!!find(preview)}
+          find={find}
           onClose={() => Preview(null)}
           onActor={(person) => {
             Actor({ ...person, sourceKind: preview.sourceKind });

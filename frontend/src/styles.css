@@ -2168,3 +2168,39 @@ body {
   .arr-row-dismissible { grid-template-columns: minmax(120px, 1.2fr) minmax(85px, 1fr) auto 32px; }
 }
 .arr-row .queue-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Movie-specific detail treatment; TV layout and navigation wordmarks are unchanged. */
+.movie-file-card { background: var(--mantine-color-dark-7); }
+.movie-file-quality { min-width:0; }
+.movie-file-specs { padding-top:10px; }
+.movie-file-specs .mantine-Badge-root { text-transform:none; font-weight:500; letter-spacing:0; }
+.movie-file-name,.movie-file-path { overflow-wrap:anywhere; line-height:1.4; }
+.movie-file-path { opacity:.85; }
+@media(max-width:767px){
+ .movie-detail-modal .mantine-Modal-body { padding: 0 16px 20px; }
+ .movie-detail-hero { grid-template-columns:86px minmax(0,1fr); gap:9px 14px!important; }
+ .movie-detail-hero .detail-poster { width:86px!important; max-width:86px; }
+ .movie-detail-hero .detail-title { font-size:19px!important; line-height:1.25; }
+ .movie-detail-hero .detail-actions.movie { grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px!important; padding:10px; border:1px solid var(--mantine-color-dark-4); border-radius:8px; background:var(--mantine-color-dark-7); }
+ .movie-detail-hero .detail-actions.movie > .mantine-Switch-root { grid-column:span 2; }
+ .movie-detail-hero .detail-actions.movie > .mantine-Button-root:not(.detail-trailer-trigger):not(.detail-remove-control) { grid-column:span 2; }
+ .movie-detail-hero .detail-actions.movie > .search-controls { grid-column:span 2; align-items:flex-end!important; min-width:0; }
+ .movie-detail-hero .detail-actions.movie > .detail-trailer-trigger { grid-column:span 4; }
+ .movie-detail-hero .detail-actions.movie > .detail-remove-control { grid-column:span 2; }
+ .movie-detail-hero .detail-actions.movie .mantine-Button-root { min-height:36px; padding-inline:6px; }
+ .movie-detail-hero .detail-actions.movie .mantine-Button-section { margin-inline-end:5px; }
+ .movie-detail-hero .detail-description { color:var(--mantine-color-gray-2)!important; font-size:13px!important; margin:3px 0; }
+ .movie-detail-hero .detail-cast { grid-row:5; padding-top:4px; }
+ .movie-file-section .mantine-Title-root { font-size:16px; }
+ .movie-file-card { padding:12px!important; }
+ .movie-file-name { font-size:11px!important; }
+}
+@media(max-width:360px){
+ .movie-detail-hero .detail-actions.movie { padding:8px; gap:5px!important; }
+ .movie-detail-hero .detail-actions.movie .mantine-Switch-label { font-size:11px; padding-inline-start:3px; }
+ .movie-detail-hero .detail-actions.movie .mantine-Button-section { margin-inline-end:3px; }
+ .movie-detail-hero .detail-actions.movie .search-controls .mantine-ActionIcon-root { --ai-size:32px; }
+}
+/* Rust-orange destructive entry; the confirmation dialog remains unchanged. */
+.detail-actions .detail-remove-control:not([data-disabled]):not(:disabled){--button-bg:#a54b2b;--button-hover:#b85a36;--button-color:#fff2e7;--button-bd:1px solid #bd6843;background-color:#a54b2b;color:#fff2e7;border:1px solid #bd6843}
+.detail-actions .detail-remove-control:not([data-disabled]):not(:disabled):hover{background-color:#b85a36}

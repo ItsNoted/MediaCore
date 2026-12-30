@@ -343,8 +343,10 @@ def discover(state, q):
     genre = q.get("genre", [""])[0][:100]
     provider = q.get("provider", [""])[0][:40]
     sort = q.get("sort", ["default"])[0]
-    if sort not in ("default", "newest", "oldest"):
+    if sort not in ("default", "newest", "oldest", "recent_popular"):
         raise ValueError("Invalid discovery sort")
+    if sort == "recent_popular" and (kind != "tv" or mode != "popular" or term):
+        sort = "default"
     try:
         page = max(1, min(10000, int(q.get("page", ["1"])[0])))
     except ValueError:
@@ -497,13 +499,19 @@ def discover(state, q):
         if mode == "upcoming":
             where += ["premiered>=?"]
             args += [dt.date.today().isoformat()]
+        if sort == "recent_popular":
+            today = dt.date.today()
+            where += ["premiered between ? and ?", "nullif(json_extract(data, '$.poster'),'') is not null"]
+            args += [(today - dt.timedelta(days=730)).isoformat(), today.isoformat()]
         clause = " where " + " and ".join(where) if where else ""
         order = (
             "premiered asc, weight desc"
             if mode == "upcoming"
             else "weight desc, title asc"
         )
-        if sort != "default":
+        if sort == "recent_popular":
+            order = "weight desc, premiered desc, title asc, id asc"
+        elif sort != "default":
             order = (
                 "(premiered is null or premiered='') asc, premiered "
                 + ("desc" if sort == "newest" else "asc")

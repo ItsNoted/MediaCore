@@ -1749,7 +1749,7 @@ function App() {
   useEffect(() => {
     if (
       pollEnabled &&
-      ["/sonarr", "/radarr", "/sabnzbd", "/history"].includes(page) &&
+      ["/sonarr", "/radarr", "/sabnzbd", "/history", "/discover"].includes(page) &&
       Date.now() - lastStateAt.current > 10000 &&
       lastStateAt.current > 0
     )

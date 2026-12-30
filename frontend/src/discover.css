@@ -296,3 +296,11 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
+
+.discover .discover-added-button:disabled,
+.discover .discover-added-button[data-disabled] {
+  color: var(--mantine-color-green-4);
+  background: var(--mantine-color-green-light);
+  opacity: 1;
+  cursor: default;
+}
