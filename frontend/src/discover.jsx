@@ -35,6 +35,7 @@ import {
   IconExternalLink,
   IconStar,
   IconClock,
+  IconLayersIntersect,
   IconArrowLeft,
   IconChevronRight,
 } from "@tabler/icons-react";
@@ -147,7 +148,7 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
       trapFocus={!trailerOpen}
       closeOnEscape={!trailerOpen}
       closeOnClickOutside={!trailerOpen}
-      size="lg"
+      size={760}
       centered
       radius="md"
       title={
@@ -253,6 +254,14 @@ function TitlePreview({ kind, item, owned, onClose, onAction, onActor }) {
                 <Group gap={4}>
                   <IconClock size={15} />
                   <Text size="sm">{x.runtime} min</Text>
+                </Group>
+              )}
+              {kind === "tv" && Number.isInteger(x.seasonCount) && x.seasonCount >= 0 && (
+                <Group gap={4}>
+                  <IconLayersIntersect size={16} />
+                  <Text size="sm">
+                    {x.seasonCount} {x.seasonCount === 1 ? "season" : "seasons"}
+                  </Text>
                 </Group>
               )}
             </Group>
@@ -468,6 +477,23 @@ export function Discover({
       ]}
     />
   );
+  const modeToggle = (
+    <SegmentedControl
+      aria-label="Release visibility"
+      value={mode}
+      onChange={(v) => {
+        M(v);
+        P(1);
+      }}
+      data={[
+        {
+          value: "popular",
+          label: kind === "tv" || genre || provider ? "Popular" : "Trending",
+        },
+        { value: "upcoming", label: "Upcoming" },
+      ]}
+    />
+  );
   const ageSort = (
     <Select
       className="discover-filter-field discover-age-sort"
@@ -519,7 +545,7 @@ export function Discover({
           </Text>
           <Title order={1}>Discover</Title>
         </Box>
-        {compact && !actor ? hideLibraryToggle : kindToggle}
+        {actor ? kindToggle : compact ? hideLibraryToggle : null}
       </Group>
       {actor ? (
         <Stack gap="sm">
@@ -559,22 +585,20 @@ export function Discover({
       ) : (
         <Stack gap="sm">
           <Group justify="space-between" className="discover-mode-row">
-            <SegmentedControl
-              value={mode}
-              onChange={(v) => {
-                M(v);
-                P(1);
-              }}
-              data={[
-                {
-                  value: "popular",
-                  label:
-                    kind === "tv" || genre || provider ? "Popular" : "Trending",
-                },
-                { value: "upcoming", label: "Upcoming" },
-              ]}
-            />
-            {compact ? kindToggle : hideLibraryToggle}
+            {compact ? (
+              <>
+                {modeToggle}
+                {kindToggle}
+              </>
+            ) : (
+              <>
+                <Group gap="sm" className="discover-desktop-mode-controls" wrap="wrap">
+                  {modeToggle}
+                  {kindToggle}
+                </Group>
+                {hideLibraryToggle}
+              </>
+            )}
           </Group>
           <Group
             grow

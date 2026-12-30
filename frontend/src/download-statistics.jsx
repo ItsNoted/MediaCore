@@ -22,6 +22,8 @@ import {
   IconCircleCheck,
   IconAlertCircle,
 } from "@tabler/icons-react";
+import { AreaChart } from "@mantine/charts";
+import "@mantine/charts/styles.css";
 import "./download-statistics.css";
 import { StorageExplorer } from "./storage-explorer.jsx";
 
@@ -90,8 +92,7 @@ function DailyTraffic({ rows, today, days }) {
     rows.find((x) => x.date === selected) ||
     rows.find((x) => x.date === today) ||
     rows.at(-1);
-  const max = Math.max(1, ...rows.map((x) => x.bytes || 0));
-  const step = Math.max(1, Math.ceil(rows.length / 6));
+  const recorded = rows.filter((row) => row.bytes != null).length;
   return (
     <Paper withBorder radius="md" p="lg" className="download-stat-chart">
       <Group justify="space-between" align="start" mb="lg" wrap="wrap" gap="xs">
@@ -121,58 +122,44 @@ function DailyTraffic({ rows, today, days }) {
           </Text>
         </Center>
       ) : (
-        <div
-          className="download-stat-chart-scroll"
-          aria-label="Daily bandwidth chart"
-        >
-          <div
-            className="download-stat-bars"
-            style={{
-              gridTemplateColumns: "repeat(" + rows.length + ",minmax(0,1fr))",
-              minWidth: Math.max(0, rows.length * 12) + "px",
+        <Box className="download-stat-area" aria-label="Daily bandwidth chart">
+          <AreaChart
+            h={220}
+            data={rows}
+            dataKey="date"
+            series={[{ name: "bytes", label: "Bandwidth", color: "cyan.5" }]}
+            curveType="monotone"
+            withGradient
+            fillOpacity={0.34}
+            strokeWidth={2}
+            withDots={rows.length <= 14 || recorded <= 1}
+            dotProps={{ r: 3, strokeWidth: 1.5 }}
+            activeDotProps={{ r: 5 }}
+            connectNulls={false}
+            tickLine="none"
+            gridAxis="y"
+            valueFormatter={fmtBytes}
+            xAxisProps={{ tickFormatter: labelDate, interval: "preserveStartEnd", minTickGap: 30, fontSize: 11 }}
+            yAxisProps={{ tickFormatter: fmtBytes, width: 68, domain: [0, "auto"], fontSize: 11 }}
+            tooltipProps={{ labelFormatter: detailDate, filterNull: false,
+              content: ({ active: hovered, label }) => {
+                if (!hovered || typeof label !== "string") return null;
+                const row = rows.find((item) => item.date === label);
+                if (!row) return null;
+                return <Paper withBorder p="xs" radius="sm" shadow="md">
+                  <Text size="xs" c="dimmed">{detailDate(label)}</Text>
+                  <Text size="sm" fw={650}>{row.bytes == null ? "No record" : fmtBytes(row.bytes)}</Text>
+                </Paper>;
+              },
             }}
-          >
-            {rows.map((r, i) => (
-              <div key={r.date} className="download-stat-column">
-                <button
-                  type="button"
-                  className={
-                    "download-stat-bar-button" +
-                    (active?.date === r.date ? " selected" : "") +
-                    (r.bytes == null ? " missing" : "")
-                  }
-                  aria-label={
-                    detailDate(r.date) +
-                    ": " +
-                    (r.bytes == null ? "No record" : fmtBytes(r.bytes))
-                  }
-                  aria-pressed={active?.date === r.date}
-                  title={
-                    detailDate(r.date) +
-                    ": " +
-                    (r.bytes == null ? "No record" : fmtBytes(r.bytes))
-                  }
-                  onClick={() => S(r.date)}
-                >
-                  <span
-                    className="download-stat-bar"
-                    style={{
-                      height:
-                        (r.bytes === null
-                          ? 0
-                          : Math.max(1.1, (r.bytes / max) * 100)) + "%",
-                    }}
-                  />
-                </button>
-                <span className="download-stat-tick">
-                  {i === 0 || i === rows.length - 1 || i % step === 0
-                    ? labelDate(r.date)
-                    : ""}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+            areaChartProps={{
+              onClick: (state) => {
+                if (typeof state?.activeLabel === "string") S(state.activeLabel);
+              },
+            }}
+            areaProps={{ isAnimationActive: false }}
+          />
+        </Box>
       )}
     </Paper>
   );

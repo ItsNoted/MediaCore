@@ -582,8 +582,9 @@ def preview(state, kind, ident, *, allow_library_language=False):
     )
     if (
         cached
-        and time.time() - cached[0] < 86400 * 7
+        and time.time() - cached[0] < 86400 * (1 if kind != "movie" and cached_data.get("status") not in ("Ended", "Canceled", "Cancelled") else 7)
         and "cast" in cached_data
+        and (kind == "movie" or "seasonCount" in cached_data)
         and is_english(cached_data)
     ):
         return cached_data
@@ -597,7 +598,7 @@ def preview(state, kind, ident, *, allow_library_language=False):
         if kind == "tv":
             r = requests.get(
                 _BASE + "/shows/" + str(ident),
-                params={"embed": "cast"},
+                params={"embed[]": ["cast", "seasons"]},
                 timeout=12,
                 allow_redirects=False,
             )
@@ -613,7 +614,14 @@ def preview(state, kind, ident, *, allow_library_language=False):
                 "language": x.get("language"),
                 "type": x.get("type"),
             }
-            cast = (x.get("_embedded") or {}).get("cast", [])
+            embedded = x.get("_embedded") or {}
+            seasons = embedded.get("seasons")
+            result["seasonCount"] = (
+                len({s["number"] for s in seasons if isinstance(s, dict)
+                     and type(s.get("number")) is int and s["number"] > 0})
+                if isinstance(seasons, list) else None
+            )
+            cast = embedded.get("cast", [])
             result["cast"] = [
                 dict(
                     id=(a.get("person") or {}).get("id"),
@@ -663,6 +671,9 @@ def preview(state, kind, ident, *, allow_library_language=False):
                 + "/"
                 + str(ident),
             )
+            if kind == "tmdb-tv":
+                count = x.get("number_of_seasons")
+                result["seasonCount"] = count if type(count) is int and count >= 0 else None
             result["cast"] = [
                 dict(
                     id=a.get("id"),

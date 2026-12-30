@@ -554,8 +554,19 @@ function Queue({ data, run, busy, compact = false }) {
     </Stack>
   );
 }
-function ActivityList({ data }) {
-  let rows = data?.queue || [];
+function ActivityList({ data, service, run, busy }) {
+  const [pending, setPending] = useState(null);
+  const locked = React.useRef(false);
+  const rows = data?.queue || [];
+  const canDismiss = (row) =>
+    row?.status?.toLowerCase() === "delay" && !row.downloadId && Number.isInteger(row.id) && row.id > 0;
+  const current = pending && rows.find((row) => row.id === pending.id && row.title === pending.title);
+  const dismiss = () => {
+    if (busy || locked.current || !canDismiss(current)) return;
+    locked.current = true;
+    setPending(null);
+    void run({ service, action: "dismiss-delayed", id: current.id, title: current.title, confirmed: true });
+  };
   return (
     <>
       {!rows.length ? (
@@ -563,7 +574,7 @@ function ActivityList({ data }) {
       ) : (
         <Stack gap={0}>
           {rows.map((x) => (
-            <div className="queue-row arr-row" key={x.id}>
+            <div className={"queue-row arr-row" + (canDismiss(x) ? " arr-row-dismissible" : "")} key={x.id}>
               <div className="queue-file">
                 <Text fw={550} size="sm">
                   {x.title}
@@ -589,13 +600,34 @@ function ActivityList({ data }) {
                 </Group>
                 <Progress size="sm" value={pct(arrPct(x))} />
               </div>
-              <Text size="sm" c="dimmed">
-                {x.timeleft || "—"}
+              <Text size="sm" c="dimmed" className="queue-time">
+                {String(x.timeleft || "—").replace(/(\d{2}:\d{2}:\d{2})\.\d+$/, "$1")}
               </Text>
+              {canDismiss(x) && <Tooltip label="Dismiss delayed release">
+                <ActionIcon variant="subtle" color="gray" aria-label="Dismiss delayed release"
+                  disabled={busy} onClick={() => { locked.current = false; setPending(x); }}>
+                  <IconX size={18} />
+                </ActionIcon>
+              </Tooltip>}
             </div>
           ))}
         </Stack>
       )}
+      {pending && <Modal opened centered size="sm" onClose={() => setPending(null)}
+        title="Dismiss delayed release?" closeButtonProps={{ "aria-label": "Close confirmation" }}
+        classNames={{ content: "sab-confirm-modal" }}>
+        <Stack gap="md">
+          <Paper withBorder p="sm" radius="sm">
+            <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{pending.title}</Text>
+          </Paper>
+          <Text size="sm" c="dimmed">Removes this pending release from the queue. No library files or download-client entries are deleted. The title remains monitored.</Text>
+          {!canDismiss(current) && <Alert color="yellow">This item has changed. Close and check the queue again.</Alert>}
+          <Group grow wrap="nowrap" gap="sm">
+            <Button variant="default" data-autofocus onClick={() => setPending(null)}>Cancel</Button>
+            <Button color="red" disabled={busy || !canDismiss(current)} onClick={dismiss}>Dismiss release</Button>
+          </Group>
+        </Stack>
+      </Modal>}
     </>
   );
 }
@@ -906,7 +938,7 @@ function Library({ name, data, run, busy, openDetail }) {
           )}
         </Tabs.Panel>
         <Tabs.Panel value="queue" pt="md">
-          <ActivityList data={data} />
+          <ActivityList data={data} service={name} run={run} busy={busy} />
         </Tabs.Panel>
         <Tabs.Panel value="health" pt="md">
           <Stack>

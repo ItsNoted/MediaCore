@@ -14,69 +14,11 @@
 .download-stat-chart {
   min-width: 0;
 }
-.download-stat-chart-scroll {
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-}
-.download-stat-bars {
-  display: grid;
-  gap: 3px;
-  height: 194px;
-  border-bottom: 1px solid var(--mantine-color-dark-4);
-}
-.download-stat-column {
-  display: flex;
-  flex-direction: column;
+.download-stat-area {
   min-width: 0;
-  align-items: stretch;
-}
-.download-stat-bar-button {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  padding: 0 1px;
-  display: flex;
-  align-items: flex-end;
-  height: 166px;
-  border-radius: 5px;
-  cursor: pointer;
-  min-width: 0;
-}
-.download-stat-bar-button:hover,
-.download-stat-bar-button:focus-visible {
-  background: var(--mantine-color-dark-5);
-  outline: none;
-}
-.download-stat-bar {
-  display: block;
   width: 100%;
-  min-height: 1px;
-  border-radius: 4px 4px 1px 1px;
-  background: var(--mantine-color-cyan-7);
-  opacity: 0.82;
-  transition: background 0.12s;
-}
-.download-stat-bar-button.selected .download-stat-bar {
-  background: var(--mantine-color-cyan-4);
-  opacity: 1;
-}
-.download-stat-bar-button.missing .download-stat-bar {
-  background: var(--mantine-color-dark-3);
-}
-.download-stat-tick {
-  display: block;
-  height: 26px;
-  padding-top: 5px;
-  font-size: 10px;
-  color: var(--mantine-color-dimmed);
-  white-space: nowrap;
-  text-align: left;
-  position: relative;
-}
-.download-stat-column:last-child .download-stat-tick {
-  text-align: right;
-  transform: translateX(calc(-100% + 12px));
+  --chart-text-color: var(--mantine-color-dimmed);
+  --chart-grid-color: var(--mantine-color-dark-5);
 }
 .download-stat-indexer-head,
 .download-stat-indexer-row {
@@ -149,10 +91,8 @@
   .download-stat-indexer-count {
     grid-row: 2;
   }
-  .download-stat-bars {
-    gap: 2px;
-  }
-  .download-stat-tick {
-    font-size: 9px;
+  .download-stat-area {
+    margin-inline: -4px;
+    width: calc(100% + 8px);
   }
 }

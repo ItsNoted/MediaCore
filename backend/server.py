@@ -437,6 +437,7 @@ def media_detail(service, ident):
         "studio": row.get("studio"),
     }
     if service == "sonarr":
+        out["profiles"] = [take(p, "id", "name") for p in profiles]
         eps = arr(service, "episode", params={"seriesId": ident})
         files = {
             x["id"]: file_info(x)
@@ -915,6 +916,70 @@ def action(d):
     elif service in ARR:
         ident = d.get("id")
         assert type(ident) is int and ident > 0
+        if op == "dismiss-delayed":
+            if d.get("confirmed") is not True or not isinstance(d.get("title"), str):
+                raise ValueError("Confirm the delayed queue item before removing it")
+            queue = arr(service, "queue", params=arr_queue_params(service))
+            row = next((r for r in queue.get("records", []) if r.get("id") == ident), None)
+            if not row or row.get("title") != d["title"] or str(row.get("status", "")).lower() != "delay" or row.get("downloadId"):
+                raise ValueError("The queue item changed; refresh and check its current status")
+            # Dismiss only a pending release, never touch files or the download client.
+            arr(service, f"queue/{ident}", method="DELETE", params={
+                "removeFromClient": "false", "blocklist": "false",
+                "skipRedownload": "true", "changeCategory": "false",
+            })
+            return {"ok": True}
+        if op == "set-series-profile":
+            profile_id = d.get("qualityProfileId")
+            expected = d.get("expectedQualityProfileId")
+            external_id = d.get("externalId")
+            if service != "sonarr" or any(
+                type(v) is not int or v <= 0 for v in (profile_id, expected, external_id)
+            ):
+                raise ValueError("Choose a valid series quality profile")
+            row = arr(service, f"series/{ident}")
+            if row.get("id") != ident or row.get("tvdbId") != external_id:
+                raise ValueError("Series changed; reopen it before editing")
+            if row.get("qualityProfileId") != expected:
+                raise ValueError("Quality profile changed; refresh the series and try again")
+            profiles = arr(service, "qualityprofile")
+            profile = next((p for p in profiles if p.get("id") == profile_id), None)
+            if not profile or not isinstance(profile.get("name"), str):
+                raise ValueError("That quality profile is no longer available")
+            if profile_id != expected:
+                # Preserve all current series settings and never request a search.
+                arr(service, f"series/{ident}", method="PUT",
+                    body={**row, "qualityProfileId": profile_id})
+                saved = arr(service, f"series/{ident}")
+                if (saved.get("id") != ident or saved.get("tvdbId") != external_id
+                        or saved.get("qualityProfileId") != profile_id):
+                    raise RuntimeError("Sonarr did not confirm the quality profile change")
+            return {"ok": True, "qualityProfileId": profile_id, "profile": profile["name"]}
+        if op == "delete-episode-file":
+            series_id, file_id = d.get("seriesId"), d.get("fileId")
+            if (
+                service != "sonarr"
+                or d.get("confirmed") is not True
+                or type(series_id) is not int or series_id <= 0
+                or type(file_id) is not int or file_id <= 0
+            ):
+                raise ValueError("Confirm a specific episode file first")
+            episode = arr(service, f"episode/{ident}")
+            if (
+                episode.get("id") != ident
+                or episode.get("seriesId") != series_id
+                or episode.get("episodeFileId") != file_id
+                or episode.get("hasFile") is not True
+            ):
+                raise ValueError("The episode file changed; refresh the series")
+            # A single file may contain multiple episodes. Never delete an
+            # additional episode through a single-episode action.
+            episodes = arr(service, "episode", params={"seriesId": series_id})
+            linked = [e for e in episodes if e.get("episodeFileId") == file_id]
+            if len(linked) != 1 or linked[0].get("id") != ident:
+                raise ValueError("This file is shared by multiple episodes or changed; manage it in Sonarr")
+            arr(service, f"episodefile/{file_id}", method="DELETE", timeout=60)
+            return {"ok": True}
         if op == "auto-search":
             kind = d.get("kind")
             if service == "radarr" and kind == "movie":
@@ -1501,6 +1566,12 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as exc:
                     return self.js(400, {"error": str(exc)})
             if self.path == "/api/action":
+                if d.get("action") == "set-series-profile":
+                    try:
+                        # Return the confirmed profile fields to the editor.
+                        return self.js(200, action(d))
+                    except ValueError as exc:
+                        return self.js(400, {"error": str(exc)})
                 r = action(d)
                 if isinstance(r, dict) and r.get("status") is False:
                     return self.js(422, {"error": "Service rejected the action"})

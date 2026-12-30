@@ -287,3 +287,12 @@
   border-radius: 8px;
   padding: 12px;
 }
+
+@media (min-width: 768px) {
+  .discover-preview-hero {
+    grid-template-columns: 150px minmax(0, 1fr);
+  }
+  .discover-cast-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

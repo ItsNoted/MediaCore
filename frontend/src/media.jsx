@@ -74,6 +74,7 @@ import {
   IconMovie,
   IconRefresh,
   IconChevronRight,
+  IconChevronDown,
   IconChevronLeft,
   IconCalendarEvent,
   IconCircleCheck,
@@ -791,7 +792,7 @@ function ReleaseSearch({
     </Stack>
   );
 }
-function SearchControls({ service, target, manual, all = false, refresh }) {
+function SearchControls({ service, target, manual, all = false, refresh, onDeleteFile }) {
   const key = searchKey(service, target);
   const job = useSyncExternalStore(subscribeSearch, () => getSearch(key));
   const [now, setNow] = useState(Date.now);
@@ -875,6 +876,19 @@ function SearchControls({ service, target, manual, all = false, refresh }) {
             <IconUser size={17} />
           </ActionIcon>
         </Tooltip>
+        {onDeleteFile && (
+          <Tooltip label="Delete episode file">
+            <ActionIcon
+              variant="subtle"
+              color="red"
+              size="lg"
+              aria-label={"Delete file " + target.label}
+              onClick={onDeleteFile}
+            >
+              <IconTrash size={17} />
+            </ActionIcon>
+          </Tooltip>
+        )}
       </Group>
       {(result || error) && (
         <Text
@@ -996,6 +1010,81 @@ export function Detail({
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const removeLock = useRef(false);
+  const [episodeToDelete, setEpisodeToDelete] = useState(null);
+  const [deletingEpisode, setDeletingEpisode] = useState(false);
+  const [episodeDeleteError, setEpisodeDeleteError] = useState("");
+  const [detailRevision, setDetailRevision] = useState(0);
+  const episodeDeleteLock = useRef(false);
+  const [profileEdit, setProfileEdit] = useState(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState("");
+  const profileLock = useRef(false);
+  function startProfileEdit() {
+    setProfileError("");
+    setProfileEdit({
+      value: String(d.qualityProfileId),
+      expected: d.qualityProfileId,
+      externalId: d.tvdbId,
+    });
+  }
+  async function saveProfile() {
+    const edit = profileEdit;
+    const profileId = Number(edit?.value);
+    if (profileLock.current || !edit || !Number.isSafeInteger(profileId)
+        || profileId <= 0 || profileId === edit.expected) return;
+    profileLock.current = true;
+    setSavingProfile(true);
+    setProfileError("");
+    try {
+      const result = await api("/api/action", {
+        service: "sonarr", action: "set-series-profile", id: item.id,
+        externalId: edit.externalId, expectedQualityProfileId: edit.expected,
+        qualityProfileId: profileId,
+      });
+      if (!result.ok || result.qualityProfileId !== profileId)
+        throw Error("Quality profile change was not confirmed");
+      D(old => old && ({ ...old, qualityProfileId: profileId, profile: result.profile }));
+      setProfileEdit(null);
+      setDetailRevision(n => n + 1);
+      void refresh?.();
+    } catch (error) {
+      setProfileError(error.message || "Could not save the quality profile.");
+      setDetailRevision(n => n + 1);
+    } finally {
+      setSavingProfile(false);
+      profileLock.current = false;
+    }
+  }
+  const startEpisodeDelete = (episode) => {
+    setEpisodeDeleteError("");
+    setEpisodeToDelete(episode);
+  };
+  async function deleteEpisodeFile() {
+    const episode = episodeToDelete;
+    if (episodeDeleteLock.current || !episode?.file?.id) return;
+    episodeDeleteLock.current = true;
+    setDeletingEpisode(true);
+    setEpisodeDeleteError("");
+    try {
+      const result = await api("/api/action", {
+        service: "sonarr", action: "delete-episode-file", id: episode.id,
+        seriesId: item.id, fileId: episode.file.id, confirmed: true,
+      });
+      if (!result.ok) throw Error("File deletion was not confirmed");
+      D(old => old && ({...old, episodes: old.episodes.map(e =>
+        e.id === episode.id && e.file?.id === episode.file.id
+          ? {...e, hasFile: false, file: null} : e
+      )}));
+      setEpisodeToDelete(null);
+      setDetailRevision(n => n + 1);
+      void refresh?.();
+    } catch (error) {
+      setEpisodeDeleteError(error.message || "Could not confirm file deletion.");
+    } finally {
+      setDeletingEpisode(false);
+      episodeDeleteLock.current = false;
+    }
+  }
   const tv = service === "sonarr";
   const kindLabel = tv ? "series" : "movie";
   const externalId = (d || item)[tv ? "tvdbId" : "tmdbId"];
@@ -1077,7 +1166,7 @@ export function Detail({
       active = false;
       clearTimeout(timer);
     };
-  }, [service, item.id, queueKey, newlyAdded, tv]);
+  }, [service, item.id, queueKey, newlyAdded, tv, detailRevision]);
   const seasons = [
     ...new Set((d?.episodes || []).map((e) => e.seasonNumber)),
   ].sort((a, b) => a - b);
@@ -1085,9 +1174,9 @@ export function Detail({
     <Modal
       opened
       onClose={close}
-      trapFocus={!confirmation && !trailerOpen && !removeOpen}
-      closeOnEscape={!confirmation && !trailerOpen && !removeOpen}
-      closeOnClickOutside={!confirmation && !trailerOpen && !removeOpen}
+      trapFocus={!confirmation && !trailerOpen && !removeOpen && !episodeToDelete && !profileEdit}
+      closeOnEscape={!confirmation && !trailerOpen && !removeOpen && !episodeToDelete && !profileEdit}
+      closeOnClickOutside={!confirmation && !trailerOpen && !removeOpen && !episodeToDelete && !profileEdit}
       size="85rem"
       fullScreen={newlyAdded || window.innerWidth < 600}
       returnFocus={!newlyAdded}
@@ -1129,9 +1218,21 @@ export function Detail({
               </Title>
               <Group gap="xs" className="detail-badges">
                 <Badge variant="light">{item.year}</Badge>
-                <Badge variant="light" color="gray">
-                  {d?.profile || "Quality profile"}
-                </Badge>
+                {tv ? (
+                  <Button
+                    variant="light" color="gray" size="compact-xs"
+                    rightSection={<IconChevronDown size={13} />}
+                    aria-label="Change series quality profile"
+                    disabled={busy || !d?.profiles?.length || !Number.isSafeInteger(d?.qualityProfileId) || d.qualityProfileId <= 0 || !Number.isSafeInteger(d?.tvdbId) || d.tvdbId <= 0}
+                    onClick={startProfileEdit}
+                  >
+                    {d?.profile || "Quality profile"}
+                  </Button>
+                ) : (
+                  <Badge variant="light" color="gray">
+                    {d?.profile || "Quality profile"}
+                  </Badge>
+                )}
                 <Badge
                   color={tv ? "blue" : item.hasFile ? "green" : "gray"}
                   variant="light"
@@ -1352,6 +1453,7 @@ export function Detail({
                                         e.title,
                                     }}
                                     manual={Target}
+                                    onDeleteFile={e.hasFile && e.file?.id ? () => startEpisodeDelete(e) : undefined}
                                   />
                                 </Group>
                               </Box>
@@ -1417,6 +1519,7 @@ export function Detail({
                                             e.title,
                                         }}
                                         manual={Target}
+                                        onDeleteFile={e.hasFile && e.file?.id ? () => startEpisodeDelete(e) : undefined}
                                       />
                                     </Table.Td>
                                   </Table.Tr>
@@ -1466,6 +1569,62 @@ export function Detail({
             </Box>
           )}
         </Stack>
+      )}
+      {profileEdit && (
+        <Modal
+          opened centered size="sm" title="Quality profile"
+          onClose={() => !savingProfile && setProfileEdit(null)}
+          closeOnEscape={!savingProfile}
+          closeOnClickOutside={!savingProfile}
+          withCloseButton={!savingProfile}
+        >
+          <Stack gap="md">
+            <Text fw={600}>{item.title}</Text>
+            <Select
+              label="Sonarr quality profile"
+              data={(d?.profiles || []).map(p => ({ value: String(p.id), label: p.name }))}
+              value={profileEdit.value}
+              onChange={value => value && setProfileEdit(old => old && ({ ...old, value }))}
+              allowDeselect={false}
+              disabled={savingProfile}
+              comboboxProps={{ withinPortal: false }}
+            />
+            <Text size="xs" c="dimmed">Existing files stay unchanged. Searches use the selected profile.</Text>
+            {profileError && <Alert color="red" role="alert">{profileError}</Alert>}
+            <Group grow gap="sm">
+              <Button variant="default" disabled={savingProfile} onClick={() => setProfileEdit(null)}>Cancel</Button>
+              <Button loading={savingProfile} disabled={Number(profileEdit.value) === profileEdit.expected || d?.qualityProfileId !== profileEdit.expected || !d?.profiles?.some(p => String(p.id) === profileEdit.value)} onClick={saveProfile}>Save</Button>
+            </Group>
+          </Stack>
+        </Modal>
+      )}
+      {episodeToDelete && (
+        <Modal
+          opened centered size="sm" title="Delete episode file?"
+          onClose={() => !deletingEpisode && setEpisodeToDelete(null)}
+          closeOnEscape={!deletingEpisode}
+          closeOnClickOutside={!deletingEpisode}
+          withCloseButton={!deletingEpisode}
+        >
+          <Stack gap="md">
+            <Paper withBorder p="sm">
+              <Text fw={650}>{item.title}</Text>
+              <Text size="sm">S{episodeToDelete.seasonNumber}E{episodeToDelete.episodeNumber} · {episodeToDelete.title}</Text>
+              <Text size="xs" c="dimmed">{bytes(episodeToDelete.file?.size)}</Text>
+              {episodeToDelete.file?.relativePath && (
+                <Text size="xs" c="dimmed" style={{overflowWrap: "anywhere"}}>
+                  {episodeToDelete.file.relativePath}
+                </Text>
+              )}
+            </Paper>
+            <Text size="sm">Delete this file from disk through Sonarr. The episode and series stay in your library so you can search for a replacement.</Text>
+            {episodeDeleteError && <Alert color="red" role="alert">{episodeDeleteError}</Alert>}
+            <Group grow gap="sm">
+              <Button variant="default" data-autofocus disabled={deletingEpisode} onClick={() => setEpisodeToDelete(null)}>Cancel</Button>
+              <Button color="red" loading={deletingEpisode} onClick={deleteEpisodeFile}>Delete file</Button>
+            </Group>
+          </Stack>
+        </Modal>
       )}
       {removeOpen && (
         <Modal
