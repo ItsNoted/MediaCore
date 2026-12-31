@@ -39,3 +39,41 @@
     min-height: 44px;
   }
 }
+
+.movie-poster-rating {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  padding: 3px 6px;
+  background: rgba(18, 19, 24, 0.91);
+  border: 1px solid rgba(255, 220, 120, 0.32);
+  color: #ffda72;
+  box-shadow: 0 2px 10px #0007;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.movie-poster-rating svg {
+  flex-shrink: 0;
+}
+.has-movie-rating .poster-tag {
+  max-width: calc(100% - 65px);
+}
+@media (max-width: 767px) {
+  .movie-poster-rating {
+    left: 5px;
+    bottom: 5px;
+    font-size: 10px;
+    padding: 3px 4px;
+    gap: 3px;
+  }
+  .has-movie-rating .poster-tag {
+    max-width: calc(100% - 49px);
+  }
+}

@@ -18,6 +18,7 @@ import library_collections
 import discover
 import trailers
 import related_series
+import manual_imports
 import runtime_config as config
 import onboarding
 
@@ -1293,6 +1294,8 @@ class Handler(BaseHTTPRequestHandler):
                                 },
                             )
                         raise
+                if path == "/api/imports/pending":
+                    return self.js(200, manual_imports.listing(arr))
                 if path == "/api/arr-queues":
                     return self.js(200, arr_queues())
                 if path == "/api/notifications":
@@ -1570,6 +1573,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.js(
                         200, library_collections.mutate_collections(STATE, d)
                     )
+                except ValueError as exc:
+                    return self.js(400, {"error": str(exc)})
+            if self.path in ("/api/imports/preview", "/api/imports/submit", "/api/imports/clear"):
+                try:
+                    handler = {"/api/imports/preview": manual_imports.preview,
+                               "/api/imports/submit": manual_imports.submit,
+                               "/api/imports/clear": manual_imports.clear}[self.path]
+                    return self.js(200, handler(arr, d))
                 except ValueError as exc:
                     return self.js(400, {"error": str(exc)})
             if self.path == "/api/release-search":

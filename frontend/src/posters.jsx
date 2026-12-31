@@ -21,6 +21,7 @@ import {
   IconEyeOff,
   IconSearch,
   IconUser,
+  IconStarFilled,
 } from "@tabler/icons-react";
 import "./poster-quick-actions.css";
 
@@ -267,6 +268,11 @@ export function MediaPoster({ service, item, onClick, run, busy = false }) {
 
   const tv = service === "sonarr",
     have = tv ? item.stats?.episodeFileCount : item.hasFile;
+  const score = item.movieRating?.value;
+  const rating = !tv && typeof score === "number" && Number.isFinite(score) && score > 0 && score <= 10
+    ? score.toFixed(1)
+    : null;
+  const ratingLabel = rating ? (item.movieRating.source || "Audience") + " rating " + rating + " out of 10" : "";
   const movieQuality =
     item.fileResolution >= 2160
       ? "4K"
@@ -296,10 +302,16 @@ export function MediaPoster({ service, item, onClick, run, busy = false }) {
           )
             openContext(event);
         }}
-        aria-label={"View " + item.title}
+        aria-label={"View " + item.title + (ratingLabel ? ", " + ratingLabel : "")}
       >
-        <Box className="poster-wrap">
+        <Box className={"poster-wrap" + (rating ? " has-movie-rating" : "")}>
           <Poster service={service} item={item} />
+          {rating && (
+            <span className="movie-poster-rating" title={ratingLabel} aria-hidden="true">
+              <IconStarFilled size={12} />
+              {rating}
+            </span>
+          )}
           <Badge
             color={have ? "green" : "gray"}
             variant="filled"

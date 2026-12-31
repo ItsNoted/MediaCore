@@ -104,6 +104,7 @@ const ManagedSabQueue = lazyNamed(
   () => import("./queue.jsx"),
   "ManagedSabQueue",
 );
+const AwaitingImports = lazyNamed(() => import("./awaiting-imports.jsx"), "AwaitingImports");
 const AddMedia = lazyNamed(() => import("./media.jsx"), "AddMedia");
 const Detail = lazyNamed(() => import("./media.jsx"), "Detail");
 const Indexers = lazyNamed(() => import("./browse-pages.jsx"), "Indexers");
@@ -1190,6 +1191,7 @@ function DownloadPage({ data, run, busy, openDetail }) {
           </Stack>
         )}
       </Paper>
+      {tab === "queue" && <AwaitingImports />}
       {confirmation && (
         <Modal
           opened

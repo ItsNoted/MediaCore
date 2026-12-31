@@ -102,10 +102,59 @@ def media_name(media, fallback="Media"):
     return name
 
 
+
+def episode_details(episode):
+    """Return only verified season/episode numbers, including season-zero specials."""
+    episode = episode or {}
+    try:
+        season = int(episode["seasonNumber"])
+        number = int(episode["episodeNumber"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if season < 0 or number < 0:
+        return None
+    return (season, number), str(episode.get("title") or "").strip()
+
+
+def episode_labels(episodes):
+    if not episodes:
+        return "Episode details unavailable"
+    if len(episodes) == 1:
+        (season, number), title = next(iter(episodes.items()))
+        return f"S{season:02d}E{number:02d}" + (f" · {title}" if title else "")
+    # Compact season packs while keeping the actual episode numbers visible.
+    groups = []
+    for season, number in sorted(episodes):
+        if groups and groups[-1][0] == season and groups[-1][2] + 1 == number:
+            groups[-1] = (season, groups[-1][1], number)
+        else:
+            groups.append((season, number, number))
+    labels = [
+        f"S{season:02d}E{first:02d}" + (f"–E{last:02d}" if last != first else "")
+        for season, first, last in groups
+    ]
+    return ", ".join(labels)
+
+
+def add_episode(episodes, episode):
+    detail = episode_details(episode)
+    if detail:
+        key, title = detail
+        if key not in episodes or title:
+            episodes[key] = title
+
+
+def tv_alert_body(series, episode):
+    episodes = {}
+    add_episode(episodes, episode)
+    return media_name(series, "TV series") + " · " + episode_labels(episodes)
+
+
 def collect(source, watermark, arr, sab):
     page = 1
     seen = set()
     events = []
+    tv_grabs = {}
     service = source.removesuffix("-grab")
     grab = source.endswith("-grab")
     while True:
@@ -151,24 +200,31 @@ def collect(source, watermark, arr, sab):
             elif grab and x.get("eventType") == "grabbed":
                 title = "Snatched"
                 if service == "sonarr":
-                    e = x.get("episode") or {}
-                    sr = x.get("series") or {}
-                    body = f"{media_name(sr,'TV series')} · S{int(e.get('seasonNumber') or 0):02d}E{int(e.get('episodeNumber') or 0):02d} · {e.get('title') or 'Episode'}"
+                    body = tv_alert_body(x.get("series"), x.get("episode"))
                 else:
                     body = media_name(x.get("movie"), "Movie release")
             elif not grab and x.get("eventType") == "downloadFolderImported":
                 title = "Added to library"
                 if service == "sonarr":
-                    e = x.get("episode") or {}
-                    s = x.get("series") or {}
-                    body = f"{media_name(s,'TV series')} · S{int(e.get('seasonNumber') or 0):02d}E{int(e.get('episodeNumber') or 0):02d} · {e.get('title') or 'Episode'}"
+                    body = tv_alert_body(x.get("series"), x.get("episode"))
                 else:
                     body = media_name(x.get("movie"), "Movie imported")
             else:
                 continue
             if grab and x.get("downloadId"):
                 rawid = x["downloadId"]
-                body = media_name(x.get("series") or x.get("movie"), body)
+                if service == "sonarr":
+                    # Preserve one alert per download, but retain every episode
+                    # represented by the history rows for that release.
+                    key = str(rawid)
+                    group = tv_grabs.setdefault(key, {
+                        "when": when, "series": {},
+                    })
+                    group["when"] = max(group["when"], when)
+                    name = media_name(x.get("series"), "TV series")
+                    episodes = group["series"].setdefault(name, {})
+                    add_episode(episodes, x.get("episode"))
+                    continue
             events.append((str(rawid), when, title, str(body)))
         if (
             not new_page
@@ -178,6 +234,12 @@ def collect(source, watermark, arr, sab):
         ):
             break
         page += 1
+    for ident, group in tv_grabs.items():
+        text = "; ".join(
+            name + " · " + episode_labels(episodes)
+            for name, episodes in group["series"].items()
+        )
+        events.append((ident, group["when"], "Snatched", text))
     return events
 
 
@@ -295,14 +357,9 @@ def resolve_sab_title(arr, download_id):
                 if not media or not media.get("title"):
                     continue
                 key = (service, media.get("id"), media_name(media))
-                items = matches.setdefault(key, set())
+                items = matches.setdefault(key, {})
                 if service == "sonarr":
-                    e = x.get("episode") or {}
-                    if (
-                        e.get("seasonNumber") is not None
-                        and e.get("episodeNumber") is not None
-                    ):
-                        items.add((int(e["seasonNumber"]), int(e["episodeNumber"])))
+                    add_episode(items, x.get("episode"))
             if (
                 not rows
                 or not fresh
@@ -314,13 +371,8 @@ def resolve_sab_title(arr, download_id):
     if len(matches) != 1:
         return None
     (service, _, title), episodes = next(iter(matches.items()))
-    if service == "sonarr" and episodes:
-        codes = [f"S{season:02d}E{episode:02d}" for season, episode in sorted(episodes)]
-        return (
-            title
-            + " · "
-            + (", ".join(codes) if len(codes) <= 4 else f"{len(codes)} episodes")
-        )
+    if service == "sonarr":
+        return title + " · " + episode_labels(episodes)
     return title
 
 
