@@ -50,6 +50,15 @@ def db(state):
                 + _ENGLISH_SQL
             )
         c.execute("insert or ignore into meta values('date-sort-index-v1','1')")
+    # The legacy index discarded vote averages. Refresh it once using the
+    # existing paced bulk indexer, retaining every existing catalog row.
+    if not c.execute("select 1 from meta where k='rating-index-v1'").fetchone():
+        c.execute("insert or ignore into meta values('rating-index-v1','1')")
+        if c.execute("select changes()").fetchone()[0] and getmeta(c, "done", "0") != "0":
+            c.executemany(
+                "insert or replace into meta values(?,?)",
+                [("page", "0"), ("done", "0")],
+            )
     c.commit()
     return c
 
@@ -79,6 +88,7 @@ def normalize(x):
         url=x.get("url"),
         status=x.get("status"),
         language=x.get("language"),
+        rating=(x.get("rating") or {}).get("average"),
     )
 
 
@@ -329,6 +339,32 @@ def enrich_tv_status(state, result):
     }
 
 
+def cached_tv_ratings(c, rows):
+    """Reuse exact cached TVmaze ratings while the bulk index refreshes."""
+    missing = {r["id"] for r in rows if "rating" not in r and type(r.get("id")) is int}
+    if not missing:
+        return rows
+    marks = ",".join("?" for _ in missing)
+    _status_table(c)
+    ratings = {}
+    for ident, raw in c.execute(
+        "select id,data from shows where id in (" + marks + ")", list(missing)
+    ):
+        info = json.loads(raw)
+        if "rating" in info:
+            ratings[ident] = info["rating"]
+    for ident, raw in c.execute(
+        "select id,data from title_preview where kind='tv' and id in (" + marks + ")",
+        list(missing),
+    ):
+        info = json.loads(raw)
+        if ident not in ratings and "rating" in info:
+            ratings[ident] = info["rating"]
+    return [
+        {**r, "rating": ratings[r["id"]]} if r["id"] in ratings and "rating" not in r else r
+        for r in rows
+    ]
+
 def _sort_dated_rows(rows, sort):
     known = [x for x in rows if x.get("date")]
     unknown = [x for x in rows if not x.get("date")]
@@ -553,7 +589,7 @@ def discover(state, q):
         else:
             genres = cached[1]
         return {
-            "rows": [json.loads(x[0]) for x in rows],
+            "rows": cached_tv_ratings(c, [json.loads(x[0]) for x in rows]),
             "networks": networks,
             "genres": genres,
             "total": total,
@@ -867,11 +903,15 @@ def actor_credits(state, kind, ident, page=1, sort="default"):
     if sort != "default":
         rows = _sort_dated_rows(rows, sort)
     size = 20 if kind == "movie" else 36
+    page_rows = rows[(page - 1) * size : page * size]
+    if kind == "tv":
+        with db(state) as c:
+            page_rows = cached_tv_ratings(c, page_rows)
     return enrich_tv_status(
         state,
         {
             "configured": True,
-            "rows": rows[(page - 1) * size : page * size],
+            "rows": page_rows,
             "total": len(rows),
         },
     )

@@ -40,6 +40,7 @@ import {
   IconChevronRight,
 } from "@tabler/icons-react";
 import "./discover.css";
+import { RelatedSeries } from "./related-series.jsx";
 import { findOwnedTitle } from "./discover-ownership.mjs";
 import { seriesStatuses } from "./series-status.mjs";
 import { STREAMING_PROVIDERS } from "./discover-more.jsx";
@@ -123,7 +124,7 @@ function TitleCast({ cast, onActor }) {
     </Stack>
   );
 }
-function TitlePreview({ kind, item, find, onClose, onAction, onActor }) {
+function TitlePreview({ kind, item, find, onClose, onAction, onActor, onRelated }) {
   const [d, D] = useState(null),
     [err, E] = useState(""),
     [trailerOpen, setTrailerOpen] = useState(false);
@@ -300,6 +301,11 @@ function TitlePreview({ kind, item, find, onClose, onAction, onActor }) {
           )}
         </div>
         {d && <TitleCast cast={d.cast || []} onActor={onActor} />}
+        {kind === "tv" && d && <RelatedSeries
+          source={item.sourceKind === "tmdb-tv" ? "tmdb" : x.tvdbId ? "tvdb" : "tvmaze"}
+          ident={item.sourceKind === "tmdb-tv" ? item.id : x.tvdbId || item.id}
+          find={find} onSelect={onRelated}
+        />}
       </Stack>
       {trailerOpen && (
         <TrailerDialog
@@ -322,6 +328,7 @@ export function Discover({
   go,
   initialActor,
   initialKind,
+  initialPreview,
 }) {
   const [kind, K] = useState(initialActor?.kind || initialKind?.kind || "tv"),
     [mode, M] = useState("popular"),
@@ -336,7 +343,7 @@ export function Discover({
     [response, D] = useState(null),
     [err, E] = useState(""),
     [onlyNew, F] = useState(true),
-    [preview, Preview] = useState(null),
+    [preview, Preview] = useState(initialPreview || null),
     [actor, Actor] = useState(initialActor?.person || null),
     [filtersOpen, SetFiltersOpen] = useState(false);
   const compact = useMediaQuery("(max-width: 600px)", false, {
@@ -370,6 +377,12 @@ export function Discover({
     P(1);
     Preview(null);
   }, [initialKind]);
+  useEffect(() => {
+    if (initialPreview) {
+      K("tv");
+      Preview(initialPreview);
+    }
+  }, [initialPreview]);
   const service = kind === "tv" ? "sonarr" : "radarr",
     lib = data?.[service]?.library || [];
   const path = actor
@@ -830,6 +843,9 @@ export function Discover({
                 .map((x) => {
                   const item = find(x);
                   const status = x.status || item?.status;
+                  const rating = typeof x.rating === "number" && Number.isFinite(x.rating) && x.rating > 0 && x.rating <= 10
+                    ? x.rating.toFixed(1)
+                    : null;
                   return (
                     <Stack key={x.id} gap={6} className="discover-tile">
                       <UnstyledButton
@@ -850,16 +866,33 @@ export function Discover({
                               <IconDeviceTv size={38} />
                             </Center>
                           )}
-                          {kind === "tv" && seriesStatuses[status] && (
-                            <Badge
-                              className="discover-status"
-                              size="xs"
-                              color={seriesStatuses[status].color}
-                              variant="filled"
-                              title={status}
-                            >
-                              {seriesStatuses[status].label}
-                            </Badge>
+                          {kind === "tv" && (seriesStatuses[status] || rating) && (
+                            <div className="discover-poster-badges">
+                              {seriesStatuses[status] && (
+                                <Badge
+                                  className="discover-status"
+                                  size="xs"
+                                  color={seriesStatuses[status].color}
+                                  variant="filled"
+                                  title={status}
+                                >
+                                  {seriesStatuses[status].label}
+                                </Badge>
+                              )}
+                              {rating && (
+                                <Badge
+                                  className="discover-rating"
+                                  size="xs"
+                                  variant="filled"
+                                  color="dark"
+                                  leftSection={<IconStar size={12} fill="currentColor" />}
+                                  aria-label={"Rating " + rating + " out of 10"}
+                                  title={rating + "/10"}
+                                >
+                                  {rating}
+                                </Badge>
+                              )}
+                            </div>
                           )}
                           {item && (
                             <Badge
@@ -976,11 +1009,12 @@ export function Discover({
       )}
       {preview && (
         <TitlePreview
-          key={kind + preview.id}
+          key={kind + (preview.sourceKind || kind) + preview.id}
           kind={kind}
           item={preview}
           find={find}
           onClose={() => Preview(null)}
+          onRelated={Preview}
           onActor={(person) => {
             Actor({ ...person, sourceKind: preview.sourceKind });
             SP("");

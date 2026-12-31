@@ -30,6 +30,7 @@
 !/backend/requirements.txt
 !/backend/discover.py
 !/backend/streaming_providers.py
+!/backend/related_series.py
 !/backend/trailers.py
 !/backend/library_collections.py
 !/backend/media_statistics.py
@@ -46,6 +47,9 @@
 !/tests/test_streaming_providers.py
 !/tests/test_trailers.py
 !/tests/test_discover_date_index.py
+!/tests/test_discover_ratings.py
+!/tests/test_related_series.py
+!/tests/test_movie_ratings.py
 !/tests/test_discover_status_sort.py
 !/tests/test_remove_media.py
 !/tests/test_sab_timed_pause.py

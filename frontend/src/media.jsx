@@ -21,6 +21,8 @@ import {
 } from "./discover-cache.mjs";
 import "./add-media.css";
 import { seriesStatuses } from "./series-status.mjs";
+import { RelatedSeries } from "./related-series.jsx";
+import { findOwnedTitle } from "./discover-ownership.mjs";
 import { TrailerButton, TrailerDialog } from "./trailer.jsx";
 import { services, fmt, bytes, api, Poster } from "./posters.jsx";
 import { ReleaseFilters } from "./releaseFilters.jsx";
@@ -988,6 +990,8 @@ export function Detail({
   episodeQueue = [],
   sabQueue = [],
   onActor,
+  onRelated,
+  library = [],
   initialSearch = false,
   newlyAdded = false,
   onRemoved,
@@ -1087,6 +1091,8 @@ export function Detail({
   }
   const tv = service === "sonarr";
   const kindLabel = tv ? "series" : "movie";
+  const movieRating = tv ? null : (d?.movieRating || item.movieRating);
+  const movieCertification = tv ? null : (d?.certification || item.certification);
   const externalId = (d || item)[tv ? "tvdbId" : "tmdbId"];
   const startRemove = () => {
     setDeleteFiles(false);
@@ -1219,6 +1225,16 @@ export function Detail({
               </Title>
               <Group gap="xs" className="detail-badges">
                 <Badge variant="light">{item.year}</Badge>
+                {!tv && movieCertification && (
+                  <Badge variant="outline" color="gray" title="Content rating">
+                    {movieCertification}
+                  </Badge>
+                )}
+                {!tv && movieRating && (
+                  <Badge variant="light" color="yellow" title={movieRating.source + " audience rating"}>
+                    {movieRating.source} {Number(movieRating.value).toFixed(1)}/10
+                  </Badge>
+                )}
                 {tv ? (
                   <Button
                     variant="light" color="gray" size="compact-xs"
@@ -1322,6 +1338,8 @@ export function Detail({
               />
             </Stack>
           </Group>
+          {tv && <RelatedSeries source="tvdb" ident={d?.tvdbId || item.tvdbId}
+            find={(row) => findOwnedTitle(library, "tv", row)} onSelect={onRelated} />}
           {err ? (
             <Alert color="red">{err}</Alert>
           ) : !d ? (

@@ -32,6 +32,7 @@ def tmdb_row(x, kind):
         "year": date[:4],
         "date": date,
         "original_language": "en",
+        "rating": x.get("vote_average") if x.get("vote_count") else None,
         "poster": (
             ("https://image.tmdb.org/t/p/w342" + x["poster_path"])
             if x.get("poster_path")

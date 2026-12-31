@@ -17,6 +17,7 @@ import storage_explorer
 import library_collections
 import discover
 import trailers
+import related_series
 import runtime_config as config
 import onboarding
 
@@ -131,6 +132,21 @@ def library_row(x, name):
         "percentOfEpisodes",
         "sizeOnDisk",
     )
+    if name == "radarr":
+        certification = x.get("certification")
+        if isinstance(certification, str) and certification.strip() and len(certification.strip()) <= 24:
+            y["certification"] = certification.strip()
+        ratings = x.get("ratings") or {}
+        if isinstance(ratings, dict):
+            for key, label in (("imdb", "IMDb"), ("tmdb", "TMDB"), ("trakt", "Trakt")):
+                entry = ratings.get(key)
+                if not isinstance(entry, dict):
+                    continue
+                score = entry.get("value")
+                votes = entry.get("votes")
+                if type(score) in (int, float) and 0 < score <= 10 and type(votes) is int and votes > 0:
+                    y["movieRating"] = {"source": label, "value": round(score, 1)}
+                    break
     if name == "radarr" and x.get("hasFile"):
         quality = ((x.get("movieFile") or {}).get("quality") or {}).get("quality") or {}
         resolution = quality.get("resolution")
@@ -1315,6 +1331,12 @@ class Handler(BaseHTTPRequestHandler):
                                 STATE, trailer[1], trailer[2], int(trailer[3])
                             ),
                         )
+                    except ValueError as exc:
+                        return self.js(400, {"error": str(exc)})
+                related = re.fullmatch(r"/api/related-series/(tmdb|tvdb|tvmaze)/([1-9][0-9]*)", path)
+                if related:
+                    try:
+                        return self.js(200, related_series.lookup(STATE, related[1], int(related[2])))
                     except ValueError as exc:
                         return self.js(400, {"error": str(exc)})
                 cast = re.fullmatch(r"/api/library-cast/(tv|movie)/([1-9][0-9]*)", path)

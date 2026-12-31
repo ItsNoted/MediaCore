@@ -2204,3 +2204,77 @@ body {
 /* Rust-orange destructive entry; the confirmation dialog remains unchanged. */
 .detail-actions .detail-remove-control:not([data-disabled]):not(:disabled){--button-bg:#a54b2b;--button-hover:#b85a36;--button-color:#fff2e7;--button-bd:1px solid #bd6843;background-color:#a54b2b;color:#fff2e7;border:1px solid #bd6843}
 .detail-actions .detail-remove-control:not([data-disabled]):not(:disabled):hover{background-color:#b85a36}
+
+/* Tablet poster layout: four columns, preserving the phone and desktop rules. */
+@media (min-width: 600px) and (max-width: 1100px) {
+  .poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 12px; }
+}
+
+/* Keep the three overview metric labels and icons on one line on mobile. */
+@media (max-width: 767px) {
+  .overview-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .overview-metrics .overview-metric {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    align-items: center;
+    align-content: start;
+    column-gap: 3px;
+    row-gap: 4px;
+    padding: 9px 8px;
+  }
+  .overview-metrics .overview-metric-copy { display: contents; }
+  .overview-metrics .overview-metric-copy > .mantine-Group-root:first-child {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    gap: 4px !important;
+  }
+  .overview-metrics .overview-metric-copy > .mantine-Group-root:first-child > .mantine-Text-root {
+    font-size: clamp(11px, 3.25vw, 14px);
+    white-space: nowrap;
+  }
+  .overview-metrics .overview-online { width: 5px; height: 5px; }
+  .overview-metrics .overview-metric-icon {
+    order: 0;
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .overview-metrics .overview-metric-icon > svg:first-child {
+    width: 23px; height: 23px; padding: 4px; border-radius: 6px;
+  }
+  .overview-metrics .overview-metric-copy > .mantine-Group-root:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-top: 1px !important;
+    gap: 4px !important;
+  }
+  .overview-metrics .overview-metric-copy > .mantine-Text-root:last-child {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-top: 0 !important;
+    line-height: 1.35;
+  }
+}
+@media (max-width: 350px) {
+  .overview-metrics .overview-metric { padding-inline: 6px; }
+  .overview-metrics .overview-metric-icon > svg:first-child {
+    width: 20px; height: 20px; padding: 3px;
+  }
+  .overview-metrics .overview-metric-copy > .mantine-Group-root:first-child { gap: 3px !important; }
+}
+
+/* SAB has four metrics: retain a balanced 2x2 card on mobile. */
+@media (max-width:767px) {
+ .overview-metrics.sab-stat-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .sab-stat-strip .sab-stat-cell { display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:3px 6px;padding:8px 10px; }
+ .sab-stat-strip .sab-stat-copy { display:contents; }
+ .sab-stat-strip .sab-stat-copy>.mantine-Text-root:first-child { grid-column:1;grid-row:1; }
+ .sab-stat-strip .sab-stat-icon { grid-column:2;grid-row:1;justify-self:end;width:23px;height:23px; }
+ .sab-stat-strip .sab-stat-value { grid-column:1/-1;grid-row:2;white-space:nowrap;overflow-wrap:normal;font-size:clamp(15px,4.3vw,18px); }
+ .sab-stat-strip .sab-stat-cell:nth-child(-n+2){border-bottom:1px solid var(--mantine-color-dark-4);}
+ .sab-stat-strip .sab-stat-cell:nth-child(2n){border-right:0;}
+}

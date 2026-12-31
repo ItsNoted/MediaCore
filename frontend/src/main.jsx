@@ -1571,6 +1571,7 @@ function App() {
     [detail, Show] = useState(null);
   const [discoverActor, DiscoverActor] = useState(null);
   const [discoverKind, DiscoverKind] = useState(null);
+  const [discoverPreview, DiscoverPreview] = useState(null);
   const [collapsed, Collapse] = useState(() => {
     try {
       return localStorage.getItem("media-control-sidebar") === "collapsed";
@@ -1611,6 +1612,7 @@ function App() {
     if (page !== "/discover") {
       DiscoverActor(null);
       DiscoverKind(null);
+      DiscoverPreview(null);
     }
   }, [page]);
   useEffect(() => {
@@ -2026,6 +2028,7 @@ function App() {
                 go={go}
                 initialActor={discoverActor}
                 initialKind={discoverKind}
+                initialPreview={discoverPreview}
                 openAdd={(service, item) =>
                   Add({ service, item, returnScroll: window.scrollY })
                 }
@@ -2183,8 +2186,17 @@ function App() {
             refresh={refresh}
             episodeQueue={data?.sonarr?.queue || []}
             sabQueue={data?.sabnzbd?.queue || []}
+            library={data?.sonarr?.library || []}
+            onRelated={(row) => {
+              DiscoverActor(null);
+              DiscoverKind(null);
+              DiscoverPreview({...row});
+              Show(null);
+              go("/discover");
+            }}
             onActor={(kind, person) => {
               DiscoverKind(null);
+              DiscoverPreview(null);
               DiscoverActor({ kind, person });
               Show(null);
               go("/discover");
