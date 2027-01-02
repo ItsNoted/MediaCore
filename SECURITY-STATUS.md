@@ -1,7 +1,7 @@
 # Security status
 
-**Checked:** 2027-01-01 (Eastern)
+**Checked:** 2027-01-02 (Eastern)
 
-**Revision reviewed:** `main@a0a769b65c3906c856ce82ee447d587e68ef627d`
+**Revision reviewed:** `main@7a3f76eca970c02cdb7b6a7e8e879c7ce03866c2`
 
-Gitleaks, Semgrep and fresh Trivy source/exact-revision published AMD64 and isolated-runtime scans completed; two new static signals reviewed as bound SQL, 80 regression tests passed, and no new actionable findings confirmed. Known upstream Debian findings remain. No deployment.
+Gitleaks, Semgrep and fresh Trivy source/published-runtime scans completed; no new actionable findings confirmed. Published application revision differs only by security-status documentation; existing upstream Debian findings remain. No deployment.
